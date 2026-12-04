@@ -3,7 +3,7 @@
   import { java } from '@codemirror/lang-java';
   import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language';
   import { EditorState, type Extension } from '@codemirror/state';
-  import { oneDark } from '@codemirror/theme-one-dark';
+  import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark';
   import { Decoration, EditorView, lineNumbers } from '@codemirror/view';
   import { extOf } from '../lib/code';
 
@@ -30,6 +30,23 @@
     mq.addEventListener('change', on);
     return () => mq.removeEventListener('change', on);
   });
+
+  /** Colours come from the page's CSS variables so the editor matches the rest of the window. */
+  function theme(isDark: boolean): Extension {
+    return EditorView.theme(
+      {
+        '&': { backgroundColor: 'transparent', color: 'var(--fg)' },
+        '.cm-gutters': {
+          backgroundColor: 'transparent',
+          color: 'var(--fg-faint)',
+          border: 'none',
+        },
+        '.cm-content': { caretColor: 'transparent' },
+        '&.cm-focused': { outline: 'none' },
+      },
+      { dark: isDark },
+    );
+  }
 
   function language(): Extension[] {
     switch (extOf(path)) {
@@ -66,7 +83,8 @@
           EditorView.editable.of(false),
           lineNumbers({ formatNumber: (n) => String(n + first - 1) }),
           ...language(),
-          dark ? oneDark : syntaxHighlighting(defaultHighlightStyle),
+          theme(dark),
+          syntaxHighlighting(dark ? oneDarkHighlightStyle : defaultHighlightStyle),
           ...decorations,
           EditorView.domEventHandlers({
             click(e, v) {
@@ -82,9 +100,3 @@
 </script>
 
 <div class="cm-host" bind:this={host}></div>
-
-<style>
-  .cm-host {
-    height: 100%;
-  }
-</style>

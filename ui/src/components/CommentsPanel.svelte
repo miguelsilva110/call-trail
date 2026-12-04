@@ -34,7 +34,7 @@
     {#if !lines.length}<p class="dim">Click + next to a changed line to add one.</p>{/if}
     {#each lines as c (c.id)}
       <div class="comment-item">
-        <button class="where" onclick={() => jump(c)}>{c.new_path}:{c.line} ({c.side})</button>
+        <button class="where-btn" onclick={() => jump(c)}>{c.new_path}:{c.line} ({c.side})</button>
         {#if editing === c.id}
           <textarea bind:value={editDraft}></textarea>
           <p>

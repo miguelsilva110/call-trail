@@ -1,5 +1,13 @@
 import { api, errorText } from './api';
-import { changeMap, chipsFor, defaultChip, flowOfChange, nextAfter, type Chip } from './flow';
+import {
+  NOTHING_REVEALED,
+  changeMap,
+  flowOfChange,
+  fullReveal,
+  nextAfter,
+  segmentsOf,
+  type Reveal,
+} from './flow';
 import type {
   Change,
   Decision,
@@ -18,7 +26,10 @@ export class ReviewState {
   progress = $state<Progress>({ total: 0, reviewed: 0 });
   currentChange = $state<string | null>(null);
   currentFlow = $state<string | null>(null);
-  chipIndex = $state(0);
+  /** What the reader has uncovered around each change, by change id. */
+  reveal = $state<Record<string, Reveal>>({});
+  /** Bumped each time the page should scroll to the current change. */
+  scrollTick = $state(0);
   error = $state<string | null>(null);
   busy = $state(false);
 
@@ -34,11 +45,6 @@ export class ReviewState {
   get flow(): Flow | null {
     if (!this.mr || !this.currentFlow) return null;
     return this.mr.view.analysis.flows.find((f) => f.id === this.currentFlow) ?? null;
-  }
-
-  get chips(): Chip[] {
-    if (!this.mr || !this.flow || !this.currentChange) return [];
-    return chipsFor(this.mr, this.flow, this.currentChange);
   }
 
   get allDone(): boolean {
@@ -68,6 +74,7 @@ export class ReviewState {
     const first = nextAfter(mr.order, this.reviewed, null) ?? mr.order[0] ?? null;
     this.currentChange = null;
     this.currentFlow = null;
+    this.reveal = {};
     if (first) this.select(first);
     return true;
   }
@@ -84,26 +91,82 @@ export class ReviewState {
     const flow = flowOfChange(this.mr, changeId, flowId ?? this.currentFlow);
     this.currentChange = changeId;
     this.currentFlow = flow?.id ?? null;
-    this.chipIndex = flow ? defaultChip(this.mr, chipsFor(this.mr, flow, changeId), changeId) : 0;
+    this.scrollTick++;
   }
 
-  setChip(i: number) {
-    if (i >= 0 && i < this.chips.length) this.chipIndex = i;
+  /** Makes a change current because the reader touched it, without scrolling. */
+  focus(changeId: string) {
+    if (this.currentChange !== changeId) this.currentChange = changeId;
   }
 
-  stepChip(delta: number) {
-    this.setChip(this.chipIndex + delta);
+  revealOf(changeId: string): Reveal {
+    return this.reveal[changeId] ?? NOTHING_REVEALED;
+  }
+
+  private patchReveal(changeId: string, f: (r: Reveal) => Reveal) {
+    this.reveal = { ...this.reveal, [changeId]: f(this.revealOf(changeId)) };
+  }
+
+  /** One more step toward the entry point. */
+  showUp(changeId: string) {
+    this.patchReveal(changeId, (r) => ({ ...r, up: r.up + 1 }));
+  }
+
+  /** Hides the box that is `k` steps above the change, and everything above it. */
+  hideUp(changeId: string, k: number) {
+    this.patchReveal(changeId, (r) => ({ ...r, up: Math.max(0, k - 1) }));
+  }
+
+  showDown(changeId: string, method: string) {
+    this.patchReveal(changeId, (r) =>
+      r.down.includes(method) ? r : { ...r, down: [...r.down, method] },
+    );
+  }
+
+  hideDown(changeId: string, method: string) {
+    this.patchReveal(changeId, (r) => ({ ...r, down: r.down.filter((m) => m !== method) }));
+  }
+
+  setCallers(changeId: string, shown: boolean) {
+    this.patchReveal(changeId, (r) => ({ ...r, callers: shown }));
+  }
+
+  /** Uncovers (or hides) the whole path around every change of the current flow. */
+  revealFlow(all: boolean) {
+    if (!this.mr || !this.flow) return;
+    const next = { ...this.reveal };
+    for (const seg of segmentsOf(this.mr, this.flow)) {
+      next[seg.change.id] = all ? fullReveal(seg) : NOTHING_REVEALED;
+    }
+    this.reveal = next;
+  }
+
+  /** The previous (-1) or next (+1) change in review order, reviewed or not. */
+  step(delta: number) {
+    if (!this.mr || !this.currentChange) return;
+    const i = this.mr.order.indexOf(this.currentChange) + delta;
+    if (i >= 0 && i < this.mr.order.length) this.select(this.mr.order[i]);
+  }
+
+  /** Marks or unmarks one change without moving. */
+  async setReviewed(id: string, value: boolean): Promise<boolean> {
+    const k = this.key;
+    if (!k) return false;
+    const progress = await this.run(() => api.setReviewed(k, id, value));
+    if (!progress) return false;
+    const next = new Set(this.reviewed);
+    if (value) next.add(id);
+    else next.delete(id);
+    this.reviewed = next;
+    this.progress = progress;
+    return true;
   }
 
   /** Marks the current change Reviewed and moves to the next unreviewed one. */
   async reviewedAndNext() {
-    const k = this.key;
     const id = this.currentChange;
-    if (!k || !id || !this.mr) return;
-    const progress = await this.run(() => api.setReviewed(k, id, true));
-    if (!progress) return;
-    this.reviewed = new Set([...this.reviewed, id]);
-    this.progress = progress;
+    if (!this.mr || !id) return;
+    if (!(await this.setReviewed(id, true))) return;
     const next = nextAfter(this.mr.order, this.reviewed, id);
     if (next) this.select(next);
   }

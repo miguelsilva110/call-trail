@@ -55,39 +55,82 @@ afterEach(() => {
 
 const buttons = () => [...document.querySelectorAll('button')];
 const byText = (t: string) => buttons().find((b) => b.textContent?.trim().startsWith(t));
+const byLabel = (l: string) => buttons().find((b) => b.getAttribute('aria-label') === l);
+const text = () => document.body.textContent ?? '';
 
 describe('Review screen', () => {
-  it('shows the title, progress, chips and the changed method as a diff', () => {
-    expect(document.body.textContent).toContain('!482 Publish OrderCreated');
-    expect(document.body.textContent).toContain('0 / 1');
-    const chips = [...document.querySelectorAll('.chip')].map((c) => c.textContent?.trim());
-    expect(chips).toEqual(['C.a', 'S.go ●', 'S.x']);
-    expect(document.querySelector('.chip.on')?.textContent).toContain('S.go');
+  it('shows the flow with only the changed method first', () => {
+    expect(text()).toContain('!482 Publish OrderCreated');
+    expect(text()).toMatch(/0\s*\/\s*1/);
+    expect(document.querySelector('h1')?.textContent).toBe('GET /a');
+    const boxes = [...document.querySelectorAll('.segment .box')];
+    expect(boxes).toHaveLength(1);
+    expect(boxes[0].textContent).toContain('go');
     const rows = [...document.querySelectorAll('table.diff tr')].map((r) => r.className.trim());
     expect(rows.filter((c) => c.startsWith('added'))).toHaveLength(1);
     expect(rows.filter((c) => c.startsWith('removed'))).toHaveLength(1);
-    expect(document.body.textContent).toContain('why y()?');
+    expect(byText('called by C.a')).toBeDefined();
+    expect(byText('calls S.x')).toBeDefined();
+    expect(text()).toContain('why y()?');
   });
 
-  it('opens an unchanged method as read-only code after loading the file', async () => {
-    byText('C.a')!.click();
+  it('uncovers the caller above the change, loads its code, and hides it again', async () => {
+    byText('called by C.a')!.click();
     await tick();
     await vi.waitFor(() => expect(document.querySelector('.cm-editor')).not.toBeNull());
     expect(api.readFile).toHaveBeenCalledWith({ project: 'team/shop', iid: 482 }, 'C.java');
     expect(document.querySelector('.cm-content')?.textContent).toContain('void a()');
-    expect(document.querySelector('table.diff')).toBeNull();
+    const boxes = [...document.querySelectorAll('.segment .box')];
+    expect(boxes).toHaveLength(2);
+    expect(boxes[0].textContent).toContain('entry point');
+    expect(boxes[1].classList.contains('change')).toBe(true);
+    expect(byText('called by')).toBeUndefined();
+    byText('Hide')!.click();
+    await tick();
+    expect(document.querySelectorAll('.segment .box')).toHaveLength(1);
+    expect(byText('called by C.a')).toBeDefined();
+  });
+
+  it('opens a callee below the change', async () => {
+    vi.mocked(api.readFile).mockResolvedValue('package p;\nclass S {\n  void go() { x(); y(); }\n  void x() {}\n}\n');
+    byText('calls S.x')!.click();
+    await tick();
+    await vi.waitFor(() => expect(api.readFile).toHaveBeenCalledWith({ project: 'team/shop', iid: 482 }, 'S.java'));
+    const boxes = [...document.querySelectorAll('.segment .box')];
+    expect(boxes).toHaveLength(2);
+    expect(boxes[1].textContent).toContain('x');
+    expect(byText('calls S.x')).toBeUndefined();
+  });
+
+  it('Show whole flow uncovers everything and Changes only goes back', async () => {
+    byText('Show whole flow')!.click();
+    await tick();
+    expect(document.querySelectorAll('.segment .box')).toHaveLength(3);
+    byText('Changes only')!.click();
+    await tick();
+    expect(document.querySelectorAll('.segment .box')).toHaveLength(1);
   });
 
   it('Reviewed and next marks the change and shows the completion banner', async () => {
     vi.mocked(api.setReviewed).mockResolvedValue({ total: 1, reviewed: 1 });
     byText('Reviewed and next')!.click();
     await vi.waitFor(() => expect(document.querySelector('.banner')).not.toBeNull());
-    expect(api.setReviewed).toHaveBeenCalledWith(
-      { project: 'team/shop', iid: 482 },
-      mr.order[0],
-      true,
-    );
-    expect(document.body.textContent).toContain('1 / 1');
+    expect(api.setReviewed).toHaveBeenCalledWith({ project: 'team/shop', iid: 482 }, mr.order[0], true);
+    expect(text()).toMatch(/1\s*\/\s*1/);
+    expect(byText('Reviewed')).toBeDefined();
+  });
+
+  it('the box button marks and unmarks that change', async () => {
+    const mark = () => document.querySelector('button.mark') as HTMLButtonElement;
+    vi.mocked(api.setReviewed).mockResolvedValueOnce({ total: 1, reviewed: 1 });
+    expect(mark().textContent).toContain('Mark reviewed');
+    mark().click();
+    await vi.waitFor(() => expect(mark().getAttribute('aria-pressed')).toBe('true'));
+    expect(mark().textContent).toContain('Reviewed');
+    vi.mocked(api.setReviewed).mockResolvedValueOnce({ total: 1, reviewed: 0 });
+    mark().click();
+    await vi.waitFor(() => expect(mark().getAttribute('aria-pressed')).toBe('false'));
+    expect(api.setReviewed).toHaveBeenLastCalledWith({ project: 'team/shop', iid: 482 }, mr.order[0], false);
   });
 
   it('the r key does the same and is ignored inside a text box', async () => {
@@ -123,8 +166,14 @@ describe('Review screen', () => {
     );
   });
 
+  it('the c key opens the comment box on the current change', async () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true }));
+    await tick();
+    expect(document.querySelector('.comment-box textarea')).not.toBeNull();
+  });
+
   it('the comments panel lists pending comments and Submit opens the dialog', async () => {
-    byText('Comments (1)')!.click();
+    byLabel('Comments (1)')!.click();
     await tick();
     expect(document.querySelector('.panel')?.textContent).toContain('why y()?');
     byText('Close')!.click();

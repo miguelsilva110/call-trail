@@ -6,8 +6,8 @@ function actions() {
     reviewedAndNext: vi.fn(),
     skip: vi.fn(),
     comment: vi.fn(),
-    chipLeft: vi.fn(),
-    chipRight: vi.fn(),
+    prevChange: vi.fn(),
+    nextChange: vi.fn(),
   } satisfies KeyActions;
 }
 
@@ -28,8 +28,8 @@ describe('handleKey', () => {
     expect(a.reviewedAndNext).toHaveBeenCalledOnce();
     expect(a.skip).toHaveBeenCalledOnce();
     expect(a.comment).toHaveBeenCalledOnce();
-    expect(a.chipLeft).toHaveBeenCalledOnce();
-    expect(a.chipRight).toHaveBeenCalledOnce();
+    expect(a.prevChange).toHaveBeenCalledOnce();
+    expect(a.nextChange).toHaveBeenCalledOnce();
   });
 
   it('ignores keys while typing', () => {

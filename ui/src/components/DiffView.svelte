@@ -1,5 +1,6 @@
 <script lang="ts">
   import { commentTarget, diffRows, type DiffRow } from '../lib/code';
+  import { registerOpener } from '../lib/registry';
   import type { Change, LineSide, PendingComment } from '../lib/types';
 
   let {
@@ -17,6 +18,8 @@
   } = $props();
 
   const rows = $derived(diffRows(change));
+
+  $effect(() => registerOpener(change.id, openComment));
   let selected = $state<number | null>(null);
   let open = $state<number | null>(null);
   let draft = $state('');

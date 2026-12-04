@@ -2,8 +2,8 @@ export interface KeyActions {
   reviewedAndNext(): void;
   skip(): void;
   comment(): void;
-  chipLeft(): void;
-  chipRight(): void;
+  prevChange(): void;
+  nextChange(): void;
 }
 
 function typing(target: EventTarget | null): boolean {
@@ -27,10 +27,10 @@ export function handleKey(e: KeyboardEvent, a: KeyActions): boolean {
       a.comment();
       return true;
     case 'ArrowLeft':
-      a.chipLeft();
+      a.prevChange();
       return true;
     case 'ArrowRight':
-      a.chipRight();
+      a.nextChange();
       return true;
     default:
       return false;

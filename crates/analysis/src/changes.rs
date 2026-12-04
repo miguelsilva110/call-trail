@@ -2,7 +2,9 @@ use std::collections::HashMap;
 
 use crate::diff::FileDiff;
 use crate::hash::change_id;
-use crate::model::{Change, ChangeKind, ChangeStatus, Hunk, LineRange, MethodId, MethodInfo};
+use crate::model::{
+    Change, ChangeKind, ChangeStatus, DiffLine, Hunk, LineRange, MethodId, MethodInfo,
+};
 
 pub struct FileSides<'a> {
     pub base_text: Option<&'a str>,
@@ -33,6 +35,101 @@ fn span(lines: &[(u32, &str)]) -> Option<LineRange> {
     let start = lines.iter().map(|l| l.0).min()?;
     let end = lines.iter().map(|l| l.0).max()?;
     Some(LineRange { start, end })
+}
+
+const CONTEXT: usize = 3;
+
+struct Entry {
+    line: DiffLine,
+    old_before: u32,
+    new_before: u32,
+    /// A changed line that belongs to this change.
+    kept: bool,
+    /// A changed line that belongs to something else.
+    foreign: bool,
+}
+
+/// The part of `hunk` that belongs to one change. Changed lines that belong to something else
+/// (another method, say) are cut out, and each remaining run keeps up to three lines of context.
+/// Every returned hunk reads on its own: its line numbers run on from `old_start` and `new_start`.
+fn restrict(
+    hunk: &Hunk,
+    keep_new: &dyn Fn(u32) -> bool,
+    keep_old: &dyn Fn(u32) -> bool,
+) -> Vec<Hunk> {
+    let (mut old, mut new) = (hunk.old_start, hunk.new_start);
+    let mut entries = Vec::new();
+    for l in &hunk.lines {
+        let (old_before, new_before) = (old, new);
+        let (kept, foreign) = match l {
+            DiffLine::Context { .. } => {
+                old += 1;
+                new += 1;
+                (false, false)
+            }
+            DiffLine::Added { .. } => {
+                let k = keep_new(new);
+                new += 1;
+                (k, !k)
+            }
+            DiffLine::Removed { .. } => {
+                let k = keep_old(old);
+                old += 1;
+                (k, !k)
+            }
+        };
+        entries.push(Entry {
+            line: l.clone(),
+            old_before,
+            new_before,
+            kept,
+            foreign,
+        });
+    }
+    let mut out = Vec::new();
+    let mut run: Vec<&Entry> = Vec::new();
+    let flush = |run: &mut Vec<&Entry>, out: &mut Vec<Hunk>| {
+        let first = run.iter().position(|e| e.kept);
+        let last = run.iter().rposition(|e| e.kept);
+        if let (Some(first), Some(last)) = (first, last) {
+            let from = first.saturating_sub(CONTEXT);
+            let to = (last + CONTEXT + 1).min(run.len());
+            let part = &run[from..to];
+            let mut h = Hunk {
+                old_start: part[0].old_before,
+                old_lines: 0,
+                new_start: part[0].new_before,
+                new_lines: 0,
+                lines: Vec::new(),
+            };
+            for e in part {
+                match e.line {
+                    DiffLine::Context { .. } => {
+                        h.old_lines += 1;
+                        h.new_lines += 1;
+                    }
+                    DiffLine::Added { .. } => h.new_lines += 1,
+                    DiffLine::Removed { .. } => h.old_lines += 1,
+                }
+                h.lines.push(e.line.clone());
+            }
+            out.push(h);
+        }
+        run.clear();
+    };
+    for e in &entries {
+        if e.foreign {
+            flush(&mut run, &mut out);
+        } else {
+            run.push(e);
+        }
+    }
+    flush(&mut run, &mut out);
+    out
+}
+
+fn in_range(r: &Option<LineRange>, n: u32) -> bool {
+    r.as_ref().is_some_and(|r| r.start <= n && n <= r.end)
 }
 
 struct Touched {
@@ -122,7 +219,9 @@ pub fn changes_for_file(diff: &FileDiff, sides: &FileSides) -> Vec<Change> {
             old_path: old_path.clone(),
             base: span(&outside_removed),
             head: span(&outside_added),
-            hunks: vec![hunk.clone()],
+            hunks: restrict(hunk, &|n| outside_added.iter().any(|l| l.0 == n), &|n| {
+                outside_removed.iter().any(|l| l.0 == n)
+            }),
         }));
     }
 
@@ -139,6 +238,8 @@ pub fn changes_for_file(diff: &FileDiff, sides: &FileSides) -> Vec<Change> {
                     (_, None) => ChangeStatus::Deleted,
                     _ => ChangeStatus::Modified,
                 };
+                let base_range = base.map(|m| m.range.clone());
+                let head_range = head.map(|m| m.range.clone());
                 let base_text = base.map(|m| slice(sides.base_text, &m.range));
                 let head_text = head.map(|m| slice(sides.head_text, &m.range));
                 out.push(Change {
@@ -158,7 +259,15 @@ pub fn changes_for_file(diff: &FileDiff, sides: &FileSides) -> Vec<Change> {
                     old_path: old_path.clone(),
                     base: base.map(|m| m.range.clone()),
                     head: head.map(|m| m.range.clone()),
-                    hunks: t.hunks.clone(),
+                    hunks: t
+                        .hunks
+                        .iter()
+                        .flat_map(|h| {
+                            restrict(h, &|n| in_range(&head_range, n), &|n| {
+                                in_range(&base_range, n)
+                            })
+                        })
+                        .collect(),
                 });
             }
             Err(mut c) => {
@@ -214,6 +323,51 @@ mod tests {
             ChangeKind::Method { status, .. } => status,
             _ => panic!("not a method change"),
         }
+    }
+
+    fn kinds(h: &Hunk) -> String {
+        h.lines
+            .iter()
+            .map(|l| match l {
+                DiffLine::Context { .. } => 'c',
+                DiffLine::Added { .. } => '+',
+                DiffLine::Removed { .. } => '-',
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_hunk_over_two_methods_is_split_so_each_change_shows_only_its_own_lines() {
+        let d = diff("@@ -2,5 +2,5 @@\n-a2old\n+a2new\n c3\n c4\n-b5old\n+b5new\n c6\n");
+        let base = [m("A", 1, 3), m("B", 5, 7)];
+        let head = [m("A", 1, 3), m("B", 5, 7)];
+        let cs = changes_for_file(&d, &sides(&base, &head));
+        assert_eq!(cs.len(), 2);
+        let (a, b) = (&cs[0], &cs[1]);
+        assert_eq!(a.hunks.len(), 1);
+        assert_eq!(kinds(&a.hunks[0]), "-+cc");
+        assert_eq!((a.hunks[0].old_start, a.hunks[0].new_start), (2, 2));
+        assert_eq!((a.hunks[0].old_lines, a.hunks[0].new_lines), (3, 3));
+        assert_eq!(b.hunks.len(), 1);
+        assert_eq!(kinds(&b.hunks[0]), "cc-+c");
+        assert_eq!((b.hunks[0].old_start, b.hunks[0].new_start), (3, 3));
+        assert_eq!((b.hunks[0].old_lines, b.hunks[0].new_lines), (4, 4));
+    }
+
+    #[test]
+    fn lines_outside_every_method_keep_only_themselves_in_the_hunk_change() {
+        // line 4 is between the methods; line 2 belongs to A
+        let d = diff("@@ -2,3 +2,3 @@\n-a2old\n+a2new\n c3\n-x4old\n+x4new\n");
+        let base = [m("A", 1, 3)];
+        let head = [m("A", 1, 3)];
+        let cs = changes_for_file(&d, &sides(&base, &head));
+        let other = cs
+            .iter()
+            .find(|c| matches!(c.kind, ChangeKind::Hunk { .. }))
+            .unwrap();
+        assert_eq!(other.hunks.len(), 1);
+        assert_eq!(kinds(&other.hunks[0]), "c-+");
+        assert_eq!(other.hunks[0].old_start, 3);
     }
 
     #[test]

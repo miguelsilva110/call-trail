@@ -66,13 +66,12 @@ describe('open', () => {
     await opened(mr);
     expect(s.currentChange).toBe('h1');
     expect(s.flow?.id).toBe('other');
-    expect(s.chips).toEqual([]);
   });
 
-  it('starts on the changed method chip of an entry flow', async () => {
+  it('starts on the first flow with nothing uncovered', async () => {
     await opened(twoChanges());
     expect(s.flow?.title).toBe('GET /a');
-    expect(s.chips[s.chipIndex].label).toBe('S.go');
+    expect(s.revealOf(s.mr!.order[0])).toEqual({ up: 0, down: [], callers: false });
   });
 
   it('keeps the error text when opening fails', async () => {
@@ -142,16 +141,78 @@ describe('review loop', () => {
   });
 });
 
-describe('chips', () => {
-  it('stays within the chip row', async () => {
+describe('uncovering the flow', () => {
+  it('shows one more step at a time and can hide it again', async () => {
     await opened(twoChanges());
-    const last = s.chips.length - 1;
-    s.setChip(last);
-    s.stepChip(1);
-    expect(s.chipIndex).toBe(last);
-    s.setChip(0);
-    s.stepChip(-1);
-    expect(s.chipIndex).toBe(0);
+    const id = s.mr!.order[0];
+    s.showUp(id);
+    expect(s.revealOf(id).up).toBe(1);
+    s.showUp(id);
+    s.hideUp(id, 1);
+    expect(s.revealOf(id).up).toBe(0);
+  });
+
+  it('opens and closes callees and callers per change', async () => {
+    await opened(twoChanges());
+    const id = s.mr!.order[0];
+    s.showDown(id, 'p.S#x()');
+    s.showDown(id, 'p.S#x()');
+    expect(s.revealOf(id).down).toEqual(['p.S#x()']);
+    s.hideDown(id, 'p.S#x()');
+    s.setCallers(id, true);
+    expect(s.revealOf(id)).toEqual({ up: 0, down: [], callers: true });
+    expect(s.revealOf('h1')).toEqual({ up: 0, down: [], callers: false });
+  });
+
+  it('shows the whole flow and goes back to changes only', async () => {
+    await opened(twoChanges());
+    const id = s.mr!.order[0];
+    s.revealFlow(true);
+    expect(s.revealOf(id)).toEqual({ up: 1, down: ['p.S#x()'], callers: true });
+    s.revealFlow(false);
+    expect(s.revealOf(id)).toEqual({ up: 0, down: [], callers: false });
+  });
+
+  it('keeps what was uncovered when moving to another change and back', async () => {
+    await opened(twoChanges());
+    const id = s.mr!.order[0];
+    s.showUp(id);
+    s.select('h1');
+    s.select(id);
+    expect(s.revealOf(id).up).toBe(1);
+  });
+
+  it('steps through the changes in order without marking anything', async () => {
+    await opened(twoChanges());
+    s.step(1);
+    expect(s.currentChange).toBe('h1');
+    s.step(1);
+    s.step(1);
+    expect(s.currentChange).toBe('h2');
+    s.step(-1);
+    expect(s.currentChange).toBe('h1');
+    expect(api.setReviewed).not.toHaveBeenCalled();
+  });
+
+  it('focus changes the current change but does not ask the page to scroll', async () => {
+    await opened(twoChanges());
+    const before = s.scrollTick;
+    s.focus('h2');
+    expect(s.currentChange).toBe('h2');
+    expect(s.scrollTick).toBe(before);
+    s.select('h1');
+    expect(s.scrollTick).toBe(before + 1);
+  });
+
+  it('marks and unmarks one change without moving', async () => {
+    await opened(twoChanges());
+    vi.mocked(api.setReviewed).mockResolvedValueOnce({ total: 3, reviewed: 1 });
+    expect(await s.setReviewed('h2', true)).toBe(true);
+    expect(s.reviewed.has('h2')).toBe(true);
+    expect(s.currentChange).toBe(s.mr!.order[0]);
+    vi.mocked(api.setReviewed).mockResolvedValueOnce({ total: 3, reviewed: 0 });
+    await s.setReviewed('h2', false);
+    expect(s.reviewed.has('h2')).toBe(false);
   });
 });
 
