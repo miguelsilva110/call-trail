@@ -49,7 +49,6 @@ struct DraftPayload {
 
 #[derive(Deserialize)]
 struct DraftPosition {
-    old_path: Option<String>,
     new_path: Option<String>,
     old_line: Option<u32>,
     new_line: Option<u32>,
