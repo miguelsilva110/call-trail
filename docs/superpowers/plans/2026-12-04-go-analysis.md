@@ -108,3 +108,12 @@ Rules (decided by the owner): HTTP via `http.HandleFunc`, `http.Handle`, `Handle
 - [ ] **Step 3: Implement** `GoModule` (rayon-parse, build index with `go.mod`'s module path, `resolve_go`, `go_entry_points`, skip vendor/generated) and add it to `default_modules`.
 - [ ] **Step 4: Run** `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`; all pass. Time the 3,000-file perf test; it must still finish under 3 s in release.
 - [ ] **Step 5: Commit** `feat(analysis): GoModule wired into analyze, go-shop fixture`.
+
+## Execution notes (deviations from this plan)
+
+- `GoFunc.is_literal_call_ctx` was dropped. Locals are `GoLocal { name, ty, from_call }`: when a local is initialised by a call (`s := orders.NewService()`), its type comes from that function's return type (`GoFunc.ret`).
+- `GoArg` gained `Call` (a call used as an argument, for `http.HandlerFunc(h)` and middleware) and `Strings` (a `[]string{...}` literal). `GoFile` gained `consts` (package-level string constants, used for Kafka topics).
+- `EntryKind::Graphql { operation }` was added. It ranks with HTTP when flows are ordered.
+- When a Kafka loop passes each message to a function that resolves, only that function is the entry point (the loop and handler would otherwise make two identical flows). The loop function is the entry only when no handler resolves.
+- Unspecified HTTP verbs use `ALL`, as the Java module does, so a Go pattern without a method is titled `ALL /path`.
+- Not done: nested `go.mod` files (only the root one gives the module path), and links through method values passed as arguments (they only create entry points).

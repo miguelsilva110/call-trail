@@ -144,3 +144,10 @@ Behaviour: parse the URL, fetch metadata, fetch refs, run `analyze` with `base =
 - [ ] **Step 3: Implement** `load_mr` and the binary.
 - [ ] **Step 4: Run** `cargo test --workspace`, clippy, `cargo fmt --check`. Manual acceptance on the owner's GitLab: save the server URL and token, run `call-trail-mr <real MR url>`, check the JSON has flows and that no file under the cache dir contains the token (`grep -r <token> <cache>` returns nothing).
 - [ ] **Step 5: Commit** `feat(review): load_mr service and call-trail-mr CLI`.
+
+## Execution notes (deviations from this plan)
+
+- `reqwest` 0.13 with the `native-tls` feature (system trust store). `keyring` 4 with its default `v1` API.
+- `REQUEST_CHANGES_MIN_VERSION` was not added: `submit` always uses the fallback (a general "Changes requested." note) and never reads the server version. `GitLab::version()` exists for when the real endpoint is wired in.
+- `load_mr` takes no `SecretStore`: the token is held by the `HostProvider`, and a missing token is reported by `App` (plan 4).
+- Not verified against a real GitLab server: certificates, `GIT_ASKPASS` over HTTPS, draft notes on your server version. See the README for the manual check.

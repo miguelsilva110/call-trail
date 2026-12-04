@@ -96,4 +96,14 @@ In a review with many changes, the reviewer jumps between files to understand wh
 - [x] Lay out the approaches for building the app and pick one.
 - [x] Write the design doc and get it approved.
 - [x] Decide the UI/UX and add it to the design doc.
-- [ ] Write the implementation plan.
+- [x] Write the implementation plan.
+
+## Plans
+
+Plans live in `docs/superpowers/plans/`:
+
+- [x] `2026-12-04-java-analysis.md` (PR #1)
+- [x] `2026-12-04-go-analysis.md`, `2026-12-04-gitlab-and-git.md`, `2026-12-04-tauri-app.md` (one PR)
+- [ ] AI providers (plan 5, not written yet)
+
+See `README.md` for how to run the app and the checks.
