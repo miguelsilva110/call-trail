@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, HashMap};
 use changes::{FileSides, changes_for_file};
 use diff::parse_unified;
 use flows::build_flows;
+use go::GoModule;
 use java::JavaModule;
 use model::{AnalysisResult, ChangeKind, ChangeStatus, MethodInfo};
 use module::LanguageModule;
@@ -29,7 +30,7 @@ pub struct AnalysisInput {
 }
 
 pub fn default_modules() -> Vec<Box<dyn LanguageModule>> {
-    vec![Box::new(JavaModule::new())]
+    vec![Box::new(JavaModule::new()), Box::new(GoModule::new())]
 }
 
 pub fn analyze(
@@ -180,6 +181,35 @@ class C {
             .map(|s| s.method.as_str())
             .collect();
         assert_eq!(chain, ["p.C#a()", "p.S#go()"]);
+    }
+
+    #[test]
+    fn mixed_java_and_go_changes_make_separate_flows() {
+        let java = "package p;\n@RestController\nclass C {\n  @GetMapping(\"/a\")\n  void a() { int x = 1; }\n}\n";
+        let java_head = java.replace("int x = 1;", "int x = 2;");
+        let go = "package main\nimport \"net/http\"\nfunc h(w http.ResponseWriter, r *http.Request) {\n  x := 1\n  _ = x\n}\nfunc Setup() { http.HandleFunc(\"/g\", h) }\n";
+        let go_head = go.replace("x := 1", "x := 2");
+        let mut s = MemorySource::default();
+        s.commits
+            .insert("base".into(), src(&[("C.java", java), ("main.go", go)]));
+        s.commits.insert(
+            "head".into(),
+            src(&[("C.java", &java_head), ("main.go", &go_head)]),
+        );
+        let diff = "diff --git a/C.java b/C.java\n--- a/C.java\n+++ b/C.java\n@@ -5,1 +5,1 @@\n-  void a() { int x = 1; }\n+  void a() { int x = 2; }\ndiff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -4,1 +4,1 @@\n-  x := 1\n+  x := 2\n";
+        let r = analyze(
+            &AnalysisInput {
+                base: "base".into(),
+                head: "head".into(),
+                diff: diff.into(),
+            },
+            &s,
+            &default_modules(),
+        )
+        .unwrap();
+        assert_eq!(r.changes.len(), 2);
+        let titles: Vec<&str> = r.flows.iter().map(|f| f.title.as_str()).collect();
+        assert_eq!(titles, ["GET /a", "ALL /g"]);
     }
 
     #[test]

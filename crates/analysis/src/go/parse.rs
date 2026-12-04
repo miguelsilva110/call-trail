@@ -555,6 +555,11 @@ impl<'a> Cx<'a> {
                                 String::new(),
                                 Some((Some(self.text(o).to_string()), self.text(fl).to_string())),
                             ),
+                            // `x.y.F()`: the qualifier is not a package, so it never resolves
+                            (_, Some(fl)) => (
+                                String::new(),
+                                Some((Some("<expr>".to_string()), self.text(fl).to_string())),
+                            ),
                             _ => (String::new(), None),
                         }
                     }

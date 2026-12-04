@@ -242,8 +242,9 @@ fn kafka(
     let kind = EntryKind::Kafka {
         topics: topics.clone(),
     };
-    let mut out = vec![(id.to_string(), kind.clone(), title.clone())];
-    // the function each message is passed to is an entry point too
+    // when the loop passes each message to a function that resolves, that function is the
+    // entry point, so the loop and its handler do not make two identical flows
+    let mut out = Vec::new();
     let msg_vars: Vec<&str> = fun
         .locals
         .iter()
@@ -264,6 +265,9 @@ fn kafka(
                 out.push((t.id, kind.clone(), title.clone()));
             }
         }
+    }
+    if out.is_empty() {
+        out.push((id.to_string(), kind, title));
     }
     out
 }
@@ -372,7 +376,7 @@ mod tests {
             "package c\nimport \"github.com/confluentinc/confluent-kafka-go/v2/kafka\"\ntype H struct{}\nfunc (h *H) handle(m *kafka.Message) {}\nfunc Run(h *H, c *kafka.Consumer) {\n  c.SubscribeTopics([]string{\"a\", \"b\"}, nil)\n  for {\n    msg, _ := c.ReadMessage(-1)\n    h.handle(msg)\n  }\n}\n",
         )]);
         let m: Vec<&str> = e.iter().map(|x| x.method.as_str()).collect();
-        assert_eq!(m, ["c.Run", "c.H.handle"]);
+        assert_eq!(m, ["c.H.handle"]);
         assert!(e.iter().all(|x| x.title == "Kafka a, b"));
     }
 
