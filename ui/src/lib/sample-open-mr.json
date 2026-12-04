@@ -1,0 +1,196 @@
+{
+  "view": {
+    "mr": {
+      "host_url": "https://gitlab.example.com",
+      "project_path": "team/shop",
+      "iid": 482
+    },
+    "meta": {
+      "title": "Publish OrderCreated",
+      "author": "ana",
+      "source_branch": "feat/x",
+      "target_branch": "main",
+      "web_url": "https://gitlab.example.com/team/shop/-/merge_requests/482",
+      "project_id": 7,
+      "clone_url": "https://gitlab.example.com/team/shop.git",
+      "diff_refs": {
+        "base_sha": "base",
+        "start_sha": "base",
+        "head_sha": "head"
+      }
+    },
+    "analysis": {
+      "base": "base",
+      "head": "head",
+      "methods": {
+        "p.C#a()": {
+          "id": "p.C#a()",
+          "display": "C.a",
+          "path": "C.java",
+          "range": {
+            "start": 5,
+            "end": 6
+          },
+          "is_test": false
+        },
+        "p.S#go()": {
+          "id": "p.S#go()",
+          "display": "S.go",
+          "path": "S.java",
+          "range": {
+            "start": 3,
+            "end": 3
+          },
+          "is_test": false
+        },
+        "p.S#x()": {
+          "id": "p.S#x()",
+          "display": "S.x",
+          "path": "S.java",
+          "range": {
+            "start": 4,
+            "end": 4
+          },
+          "is_test": false
+        }
+      },
+      "changes": [
+        {
+          "id": "6c73f263a592a778c1f23909ef9faa2f0edb8487f5c51bd5f2ebab4ce8e35417",
+          "kind": {
+            "type": "method",
+            "method": "p.S#go()",
+            "display": "S.go",
+            "status": {
+              "type": "modified"
+            },
+            "is_test": false
+          },
+          "path": "S.java",
+          "old_path": null,
+          "base": {
+            "start": 3,
+            "end": 3
+          },
+          "head": {
+            "start": 3,
+            "end": 3
+          },
+          "hunks": [
+            {
+              "old_start": 3,
+              "old_lines": 1,
+              "new_start": 3,
+              "new_lines": 1,
+              "lines": [
+                {
+                  "type": "removed",
+                  "text": "  void go() { x(); }"
+                },
+                {
+                  "type": "added",
+                  "text": "  void go() { x(); y(); }"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "links": [
+        {
+          "from": "p.C#a()",
+          "to": "p.S#go()",
+          "line": 6,
+          "confidence": {
+            "type": "certain"
+          }
+        },
+        {
+          "from": "p.S#go()",
+          "to": "p.S#x()",
+          "line": 3,
+          "confidence": {
+            "type": "certain"
+          }
+        }
+      ],
+      "flows": [
+        {
+          "id": "entry:p.C#a()",
+          "kind": {
+            "type": "entry"
+          },
+          "title": "GET /a",
+          "entry": {
+            "method": "p.C#a()",
+            "kind": {
+              "type": "http",
+              "verb": "GET",
+              "path": "/a"
+            },
+            "title": "GET /a"
+          },
+          "paths": [
+            {
+              "change": "6c73f263a592a778c1f23909ef9faa2f0edb8487f5c51bd5f2ebab4ce8e35417",
+              "chain": [
+                {
+                  "method": "p.C#a()",
+                  "via": null,
+                  "call_line": null
+                },
+                {
+                  "method": "p.S#go()",
+                  "via": {
+                    "type": "certain"
+                  },
+                  "call_line": 6
+                }
+              ],
+              "callees": [
+                {
+                  "method": "p.S#x()",
+                  "via": {
+                    "type": "certain"
+                  },
+                  "call_line": 3
+                }
+              ],
+              "other_callers": []
+            }
+          ],
+          "changes": [
+            "6c73f263a592a778c1f23909ef9faa2f0edb8487f5c51bd5f2ebab4ce8e35417"
+          ]
+        }
+      ]
+    },
+    "files": [
+      {
+        "path": "S.java",
+        "old_path": null,
+        "status": "modified"
+      }
+    ]
+  },
+  "reviewed": [],
+  "comments": [
+    {
+      "id": 1,
+      "kind": "line",
+      "body": "why y()?",
+      "change_id": "6c73f263a592a778c1f23909ef9faa2f0edb8487f5c51bd5f2ebab4ce8e35417",
+      "old_path": "S.java",
+      "new_path": "S.java",
+      "side": "new",
+      "line": 3
+    }
+  ],
+  "order": [
+    "6c73f263a592a778c1f23909ef9faa2f0edb8487f5c51bd5f2ebab4ce8e35417"
+  ],
+  "progress": {
+    "total": 1,
+    "reviewed": 0
+  }
+}

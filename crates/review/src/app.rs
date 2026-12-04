@@ -144,6 +144,10 @@ impl App {
         })
     }
 
+    pub fn list_comments(&self, k: &MrKey) -> Result<Vec<PendingComment>, ReviewError> {
+        self.store.list_comments(k)
+    }
+
     pub fn recent(&self) -> Result<Vec<RecentMr>, ReviewError> {
         self.store.recent(10)
     }
