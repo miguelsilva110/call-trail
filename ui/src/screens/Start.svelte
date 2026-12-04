@@ -40,7 +40,7 @@
   {#if showSettings}
     <Settings onDone={settingsDone} />
   {:else}
-    <form onsubmit={open}>
+    <form class="open-form" onsubmit={open}>
       <input bind:value={url} placeholder="Paste a merge request link" aria-label="Merge request link" />
       <button class="primary" type="submit" disabled={review.busy || !url.trim()}>
         {review.busy ? 'Loading…' : 'Open'}

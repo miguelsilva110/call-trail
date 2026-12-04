@@ -114,11 +114,11 @@ textarea {
 .start h1 {
   font-size: 22px;
 }
-.start form {
+.start .open-form {
   display: flex;
   gap: 8px;
 }
-.start form input {
+.start .open-form input {
   flex: 1;
 }
 .recent {
@@ -131,11 +131,15 @@ textarea {
   text-align: left;
   margin-bottom: 6px;
 }
+.settings {
+  display: block;
+}
 .settings label {
   display: block;
   margin: 10px 0 4px;
 }
 .settings input {
+  display: block;
   width: 100%;
 }
 
