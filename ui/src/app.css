@@ -525,6 +525,7 @@ textarea {
   border: none;
   border-radius: 0;
   text-align: left;
+  overflow: hidden;
 }
 .head-main.static {
   cursor: default;
@@ -533,15 +534,18 @@ textarea {
   background: transparent;
 }
 .chev {
+  flex-shrink: 0;
   color: var(--fg-faint);
   display: inline-flex;
 }
 .title {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0;
+  display: block;
+  flex: 0 1 auto;
   font-family: var(--mono);
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .title .owner {
   color: var(--fg-dim);
@@ -554,6 +558,7 @@ textarea {
   font-weight: 600;
 }
 .where {
+  flex: 0 4 auto;
   margin-left: auto;
   color: var(--fg-faint);
   font-size: 12px;
