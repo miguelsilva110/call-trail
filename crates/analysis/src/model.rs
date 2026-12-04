@@ -38,6 +38,7 @@ pub struct Link {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EntryKind {
     Http { verb: String, path: String },
+    Graphql { operation: String },
     Kafka { topics: Vec<String> },
     Rabbit { queues: Vec<String> },
     Event { event_type: String },

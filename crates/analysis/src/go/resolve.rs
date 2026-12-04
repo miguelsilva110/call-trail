@@ -5,10 +5,10 @@ use crate::model::{Confidence, Link};
 use super::index::{GoIndex, TyRef, real_dir};
 use super::parse::{GoCall, GoFile, GoFunc, GoRecv, func_id};
 
-struct Resolved {
-    id: String,
-    conf: Confidence,
-    ret: Option<TyRef>,
+pub(super) struct Resolved {
+    pub(super) id: String,
+    pub(super) conf: Confidence,
+    pub(super) ret: Option<TyRef>,
 }
 
 pub fn resolve_go(files: &[GoFile], ix: &GoIndex) -> Vec<Link> {
@@ -43,13 +43,13 @@ pub fn resolve_go(files: &[GoFile], ix: &GoIndex) -> Vec<Link> {
     out
 }
 
-fn has_var(f: &GoFunc, name: &str) -> bool {
+pub(super) fn has_var(f: &GoFunc, name: &str) -> bool {
     f.locals.iter().any(|l| l.name == name)
         || f.params.iter().any(|p| p.name == name)
         || f.recv.as_ref().is_some_and(|r| r.name == name)
 }
 
-fn var_ty(ix: &GoIndex, file: &GoFile, f: &GoFunc, name: &str) -> Option<TyRef> {
+pub(super) fn var_ty(ix: &GoIndex, file: &GoFile, f: &GoFunc, name: &str) -> Option<TyRef> {
     if let Some(l) = f.locals.iter().rev().find(|l| l.name == name) {
         if !l.ty.is_empty() {
             return ix.resolve_ty(file, &l.ty);
@@ -71,7 +71,7 @@ fn var_ty(ix: &GoIndex, file: &GoFile, f: &GoFunc, name: &str) -> Option<TyRef> 
         .and_then(|r| ix.resolve_ty(file, &r.ty))
 }
 
-fn path_ty(ix: &GoIndex, file: &GoFile, f: &GoFunc, path: &[String]) -> Option<TyRef> {
+pub(super) fn path_ty(ix: &GoIndex, file: &GoFile, f: &GoFunc, path: &[String]) -> Option<TyRef> {
     let (first, rest) = path.split_first()?;
     let mut t = var_ty(ix, file, f, first)?;
     for field in rest {
@@ -109,7 +109,7 @@ fn methods_on(ix: &GoIndex, t: &TyRef, name: &str) -> Vec<Resolved> {
     }
 }
 
-fn call_targets(ix: &GoIndex, file: &GoFile, f: &GoFunc, c: &GoCall) -> Vec<Resolved> {
+pub(super) fn call_targets(ix: &GoIndex, file: &GoFile, f: &GoFunc, c: &GoCall) -> Vec<Resolved> {
     let mut out = match &c.receiver {
         GoRecv::None => ix
             .func(&real_dir(file), &c.name)

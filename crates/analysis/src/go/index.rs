@@ -139,6 +139,15 @@ impl<'a> GoIndex<'a> {
         })
     }
 
+    /// Written type of a direct field of struct `t`, e.g. `http.ServeMux`.
+    pub fn raw_field_ty(&self, t: &TyRef, field: &str) -> Option<String> {
+        let (_, s) = self.structs.get(&(t.dir.clone(), t.name.clone()))?;
+        s.fields
+            .iter()
+            .find(|f| f.name == field)
+            .map(|f| f.ty.clone())
+    }
+
     /// The method `name` declared on struct `t` or promoted from an embedded struct.
     pub fn method(&self, t: &TyRef, name: &str) -> Option<&Target<'a>> {
         self.method_at(t, name, 0)

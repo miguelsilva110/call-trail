@@ -166,7 +166,7 @@ pub fn build_flows(
     };
 
     let rank = |k: &EntryKind| match k {
-        EntryKind::Http { .. } => 0,
+        EntryKind::Http { .. } | EntryKind::Graphql { .. } => 0,
         EntryKind::Kafka { .. } | EntryKind::Rabbit { .. } | EntryKind::Event { .. } => 1,
         EntryKind::Scheduled => 2,
     };

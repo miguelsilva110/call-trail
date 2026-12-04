@@ -12,6 +12,8 @@ pub struct GoFile {
     pub structs: Vec<GoStruct>,
     pub interfaces: Vec<GoInterface>,
     pub funcs: Vec<GoFunc>,
+    /// Package-level string constants: `(name, value)`.
+    pub consts: Vec<(String, String)>,
     pub is_test: bool,
 }
 
@@ -71,6 +73,10 @@ pub enum GoArg {
     /// `s.list` is `Selector(["s"], "list")`.
     Selector(Vec<String>, String),
     String(String),
+    /// A composite literal of strings, such as `[]string{"a", "b"}`.
+    Strings(Vec<String>),
+    /// A call used as an argument, such as `logging(h)` or `http.HandlerFunc(h)`.
+    Call(Box<GoCall>),
     FuncLit,
     Other,
 }
@@ -114,6 +120,7 @@ pub fn parse_go(path: &str, text: &str) -> GoFile {
         structs: Vec::new(),
         interfaces: Vec::new(),
         funcs: Vec::new(),
+        consts: Vec::new(),
         is_test: path.ends_with("_test.go"),
     };
     let mut parser = Parser::new();
@@ -169,6 +176,7 @@ impl<'a> Cx<'a> {
                         }
                     }
                 }
+                "const_declaration" => self.consts(n, &mut file.consts),
                 "function_declaration" | "method_declaration" => {
                     if let Some(f) = self.func(n) {
                         file.funcs.push(f);
@@ -194,6 +202,29 @@ impl<'a> Cx<'a> {
                 }
             } else {
                 stack.extend(kids(n).into_iter().rev());
+            }
+        }
+    }
+
+    fn consts(&self, n: Node<'_>, out: &mut Vec<(String, String)>) {
+        for spec in kids(n) {
+            if spec.kind() != "const_spec" {
+                continue;
+            }
+            let values: Vec<Node<'_>> = spec
+                .child_by_field_name("value")
+                .map(|v| v.named_children(&mut v.walk()).collect())
+                .unwrap_or_default();
+            let mut c = spec.walk();
+            for (i, nm) in spec.children_by_field_name("name", &mut c).enumerate() {
+                if let Some(v) = values.get(i)
+                    && matches!(
+                        v.kind(),
+                        "interpreted_string_literal" | "raw_string_literal"
+                    )
+                {
+                    out.push((self.text(nm).to_string(), unquote(self.text(*v))));
+                }
             }
         }
     }
@@ -455,6 +486,8 @@ impl<'a> Cx<'a> {
             }
             let (ty, from_call) = match (rights.get(i), rights.len() == lefts.len()) {
                 (Some(r), true) => self.init_type(*r),
+                // `msg, err := c.ReadMessage(...)`: the first name takes the call's value
+                _ if rights.len() == 1 && i == 0 => self.init_type(rights[0]),
                 _ => (String::new(), None),
             };
             out.push(GoLocal {
@@ -552,7 +585,7 @@ impl<'a> Cx<'a> {
             .child_by_field_name("arguments")
             .map(|a| {
                 a.named_children(&mut a.walk())
-                    .map(|x| self.arg(x))
+                    .map(|x| self.arg(x, in_lit, depth + 1))
                     .collect()
             })
             .unwrap_or_default();
@@ -608,8 +641,41 @@ impl<'a> Cx<'a> {
         None
     }
 
-    fn arg(&self, n: Node<'_>) -> GoArg {
+    fn arg(&self, n: Node<'_>, in_lit: bool, depth: usize) -> GoArg {
+        if depth > MAX_CHAIN {
+            return GoArg::Other;
+        }
         match n.kind() {
+            "call_expression" => self
+                .call(n, in_lit, depth + 1)
+                .map(|c| GoArg::Call(Box::new(c)))
+                .unwrap_or(GoArg::Other),
+            "composite_literal" => {
+                let items: Vec<Node<'_>> = n
+                    .child_by_field_name("body")
+                    .map(|b| b.named_children(&mut b.walk()).collect())
+                    .unwrap_or_default();
+                let strings: Vec<String> = items
+                    .iter()
+                    .filter_map(|e| {
+                        let v = if e.kind() == "literal_element" {
+                            e.named_child(0)?
+                        } else {
+                            *e
+                        };
+                        matches!(
+                            v.kind(),
+                            "interpreted_string_literal" | "raw_string_literal"
+                        )
+                        .then(|| unquote(self.text(v)))
+                    })
+                    .collect();
+                if !strings.is_empty() && strings.len() == items.len() {
+                    GoArg::Strings(strings)
+                } else {
+                    GoArg::Other
+                }
+            }
             "identifier" => GoArg::Ident(self.text(n).to_string()),
             "selector_expression" => match (self.path(n), n.child_by_field_name("field")) {
                 (Some(mut p), Some(_)) if p.len() >= 2 => {
