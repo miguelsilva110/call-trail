@@ -1,5 +1,6 @@
 pub mod error;
 pub mod host;
+pub mod progress;
 pub mod repo;
 pub mod secrets;
 pub mod service;
