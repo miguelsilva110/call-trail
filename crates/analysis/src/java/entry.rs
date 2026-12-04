@@ -71,12 +71,16 @@ fn classify(
     }
     if let Some(a) = find(&m.annotations, "KafkaListener") {
         let topics = values(a, &["topics"]);
-        let title = format!("@KafkaListener {}", topics.join(", "));
+        let title = format!("@KafkaListener {}", topics.join(", "))
+            .trim_end()
+            .to_string();
         return Some((EntryKind::Kafka { topics }, title));
     }
     if let Some(a) = find(&m.annotations, "RabbitListener") {
         let queues = values(a, &["queues"]);
-        let title = format!("@RabbitListener {}", queues.join(", "));
+        let title = format!("@RabbitListener {}", queues.join(", "))
+            .trim_end()
+            .to_string();
         return Some((EntryKind::Rabbit { queues }, title));
     }
     if let Some(a) = find(&m.annotations, "EventListener") {
@@ -87,7 +91,9 @@ fn classify(
             .or_else(|| first_value(a, &["classes", "value"]))
             .map(|t| t.rsplit('.').next().unwrap_or(&t).to_string())
             .unwrap_or_default();
-        let title = format!("@EventListener {event_type}");
+        let title = format!("@EventListener {event_type}")
+            .trim_end()
+            .to_string();
         return Some((EntryKind::Event { event_type }, title));
     }
     if find(&m.annotations, "Scheduled").is_some() {

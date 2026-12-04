@@ -229,8 +229,7 @@ fn git_source_reads_unusual_paths() {
     git(dir, &["mv", "a b/Old.java", "a b/New.java"]);
     fs::write(
         dir.join("a b/New.java"),
-        body.replace("void d() {}", "void d() { a(); }")
-            .replace("Old", "New"),
+        body.replace("void d() {}", "void d() { a(); }"),
     )
     .unwrap();
     git(dir, &["add", "-A"]);
@@ -259,10 +258,19 @@ fn git_source_reads_unusual_paths() {
         String::from_utf8_lossy(&out.stderr)
     );
     let r: AnalysisResult = serde_json::from_slice(&out.stdout).unwrap();
-    assert!(r.changes.iter().any(|c| c.path == "a b/New.java"));
-    assert!(
-        r.changes
-            .iter()
-            .all(|c| c.old_path.as_deref().is_none_or(|p| p == "a b/Old.java"))
-    );
+    let methods: Vec<_> = r
+        .changes
+        .iter()
+        .filter(|c| matches!(c.kind, ChangeKind::Method { .. }))
+        .collect();
+    assert_eq!(methods.len(), 1, "{methods:?}");
+    assert!(matches!(
+        methods[0].kind,
+        ChangeKind::Method {
+            status: ChangeStatus::Modified,
+            ..
+        }
+    ));
+    assert_eq!(methods[0].path, "a b/New.java");
+    assert_eq!(methods[0].old_path.as_deref(), Some("a b/Old.java"));
 }

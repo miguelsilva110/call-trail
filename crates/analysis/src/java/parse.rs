@@ -130,6 +130,8 @@ struct Cx<'a> {
     src: &'a str,
 }
 
+const MAX_CHAIN: usize = 32;
+
 fn kids(n: Node<'_>) -> Vec<Node<'_>> {
     let mut c = n.walk();
     n.children(&mut c).collect()
@@ -223,7 +225,12 @@ impl<'a> Cx<'a> {
             let mut nested = Vec::new();
             let mut fields = Vec::new();
             let mut methods = Vec::new();
-            self.members(body, &fqcn, &mut fields, &mut methods, &mut nested);
+            let rec = if kind == TypeKind::Record {
+                out[idx].fields.clone()
+            } else {
+                Vec::new()
+            };
+            self.members(body, &fqcn, &rec, &mut fields, &mut methods, &mut nested);
             out[idx].fields.extend(fields);
             out[idx].methods = methods;
             out.extend(nested);
@@ -234,22 +241,28 @@ impl<'a> Cx<'a> {
         &self,
         body: Node<'_>,
         fqcn: &str,
+        rec: &[Field],
         fields: &mut Vec<Field>,
         methods: &mut Vec<JavaMethod>,
         nested: &mut Vec<TypeDecl>,
     ) {
         for n in kids(body) {
             match n.kind() {
-                "field_declaration" => fields.extend(self.field_decl(n)),
+                "field_declaration" | "constant_declaration" => fields.extend(self.field_decl(n)),
                 "method_declaration"
                 | "constructor_declaration"
                 | "compact_constructor_declaration" => {
-                    if let Some(m) = self.method(n) {
+                    if let Some(m) = self.method(n, rec) {
                         methods.push(m);
                     }
                 }
+                "enum_constant" => {
+                    if let Some(b) = n.child_by_field_name("body") {
+                        self.members(b, fqcn, &[], fields, methods, nested);
+                    }
+                }
                 "enum_body_declarations" | "ERROR" => {
-                    self.members(n, fqcn, fields, methods, nested)
+                    self.members(n, fqcn, rec, fields, methods, nested)
                 }
                 k => {
                     if let Some(kind) = type_kind(k) {
@@ -426,17 +439,20 @@ impl<'a> Cx<'a> {
         out
     }
 
-    fn method(&self, n: Node<'_>) -> Option<JavaMethod> {
+    fn method(&self, n: Node<'_>, rec: &[Field]) -> Option<JavaMethod> {
         let is_ctor = n.kind() != "method_declaration";
         let name = if is_ctor {
             "<init>".to_string()
         } else {
             self.text(n.child_by_field_name("name")?).to_string()
         };
-        let params = n
-            .child_by_field_name("parameters")
-            .map(|p| self.params(p))
-            .unwrap_or_default();
+        let params = if n.kind() == "compact_constructor_declaration" {
+            rec.to_vec()
+        } else {
+            n.child_by_field_name("parameters")
+                .map(|p| self.params(p))
+                .unwrap_or_default()
+        };
         let return_type = if is_ctor {
             None
         } else {
@@ -469,10 +485,9 @@ impl<'a> Cx<'a> {
             if !is_comment(prev) || prev.end_position().row + 1 < start.start_position().row {
                 break;
             }
-            let line_start = self.src[..prev.start_byte()]
-                .rfind('\n')
-                .map_or(0, |i| i + 1);
-            if !self.src[line_start..prev.start_byte()].trim().is_empty() {
+            let before = self.src.get(..prev.start_byte()).unwrap_or("");
+            let line_start = before.rfind('\n').map_or(0, |i| i + 1);
+            if !before.get(line_start..).unwrap_or("").trim().is_empty() {
                 break;
             }
             start = prev;
@@ -482,23 +497,106 @@ impl<'a> Cx<'a> {
 
     fn walk_body(
         &self,
-        n: Node<'_>,
+        root: Node<'_>,
         in_lambda: bool,
         locals: &mut Vec<Local>,
         calls: &mut Vec<CallSite>,
     ) {
-        match n.kind() {
-            "local_variable_declaration" => self.local(n, locals),
-            "enhanced_for_statement" => self.for_local(n, locals),
-            "lambda_expression" => self.lambda_params(n, locals),
-            "method_invocation" => calls.push(self.method_call(n, in_lambda)),
-            "object_creation_expression" => calls.push(self.ctor_call(n, in_lambda)),
-            "method_reference" => calls.push(self.method_ref(n, in_lambda)),
-            _ => {}
+        // explicit stack: deeply nested expressions must not overflow the call stack
+        let mut stack = vec![(root, in_lambda)];
+        while let Some((n, in_lambda)) = stack.pop() {
+            match n.kind() {
+                "local_variable_declaration" => self.local(n, locals),
+                "enhanced_for_statement" => self.for_local(n, locals),
+                "lambda_expression" => self.lambda_params(n, locals),
+                "resource" => self.typed_local(n, n.child_by_field_name("name"), locals),
+                "catch_formal_parameter" => {
+                    let ty = kids(n).into_iter().find(|k| k.kind() == "catch_type");
+                    if let (Some(ty), Some(name)) = (ty, n.child_by_field_name("name")) {
+                        // `A | B e` keeps the first alternative
+                        locals.push(Local {
+                            name: self.text(name).to_string(),
+                            type_name: ty.named_child(0).map(|t| self.type_name(t)),
+                            inferred: false,
+                            byte: n.start_byte(),
+                        });
+                    }
+                }
+                "type_pattern" => self.pattern_local(n, locals),
+                "instanceof_expression" => {
+                    if let (Some(ty), Some(name)) = (
+                        n.child_by_field_name("right"),
+                        n.child_by_field_name("name"),
+                    ) {
+                        locals.push(Local {
+                            name: self.text(name).to_string(),
+                            type_name: Some(self.type_name(ty)),
+                            inferred: false,
+                            byte: n.start_byte(),
+                        });
+                    }
+                }
+                "method_invocation" => calls.push(self.method_call(n, in_lambda, 0)),
+                "object_creation_expression" => calls.push(self.ctor_call(n, in_lambda)),
+                "method_reference" => calls.push(self.method_ref(n, in_lambda)),
+                "explicit_constructor_invocation" => calls.push(self.explicit_ctor(n, in_lambda)),
+                _ => {}
+            }
+            let inner = in_lambda || n.kind() == "lambda_expression";
+            for k in kids(n).into_iter().rev() {
+                stack.push((k, inner));
+            }
         }
-        let inner = in_lambda || n.kind() == "lambda_expression";
-        for k in kids(n) {
-            self.walk_body(k, inner, locals, calls);
+    }
+
+    fn typed_local(&self, n: Node<'_>, name: Option<Node<'_>>, out: &mut Vec<Local>) {
+        let (Some(ty), Some(name)) = (n.child_by_field_name("type"), name) else {
+            return;
+        };
+        let inferred = self.text(ty) == "var";
+        out.push(Local {
+            name: self.text(name).to_string(),
+            type_name: if inferred {
+                None
+            } else {
+                Some(self.type_name(ty))
+            },
+            inferred,
+            byte: n.start_byte(),
+        });
+    }
+
+    fn pattern_local(&self, n: Node<'_>, out: &mut Vec<Local>) {
+        let parts: Vec<_> = kids(n)
+            .into_iter()
+            .filter(|k| k.is_named() && !is_comment(*k) && k.kind() != "modifiers")
+            .collect();
+        if let [ty, name] = parts.as_slice()
+            && name.kind() == "identifier"
+        {
+            out.push(Local {
+                name: self.text(*name).to_string(),
+                type_name: Some(self.type_name(*ty)),
+                inferred: false,
+                byte: n.start_byte(),
+            });
+        }
+    }
+
+    fn explicit_ctor(&self, n: Node<'_>, in_lambda: bool) -> CallSite {
+        let target = n.child_by_field_name("constructor");
+        let receiver = match target.map(|t| t.kind()) {
+            Some("super") => Receiver::Super,
+            _ => Receiver::This,
+        };
+        CallSite {
+            kind: CallKind::Constructor,
+            receiver,
+            name: "<init>".to_string(),
+            arg_count: self.arg_count(n),
+            line: line_of(target.unwrap_or(n)),
+            byte: target.unwrap_or(n).start_byte(),
+            in_lambda,
         }
     }
 
@@ -592,11 +690,11 @@ impl<'a> Cx<'a> {
             .unwrap_or(0)
     }
 
-    fn method_call(&self, n: Node<'_>, in_lambda: bool) -> CallSite {
+    fn method_call(&self, n: Node<'_>, in_lambda: bool, depth: usize) -> CallSite {
         let name_node = n.child_by_field_name("name");
         let receiver = match n.child_by_field_name("object") {
             None => Receiver::None,
-            Some(o) => self.receiver(o, in_lambda),
+            Some(o) => self.receiver(o, in_lambda, depth + 1),
         };
         CallSite {
             kind: CallKind::Method,
@@ -611,7 +709,10 @@ impl<'a> Cx<'a> {
         }
     }
 
-    fn receiver(&self, o: Node<'_>, in_lambda: bool) -> Receiver {
+    fn receiver(&self, o: Node<'_>, in_lambda: bool, depth: usize) -> Receiver {
+        if depth > MAX_CHAIN {
+            return Receiver::Unknown;
+        }
         match o.kind() {
             "this" => Receiver::This,
             "super" => Receiver::Super,
@@ -626,7 +727,7 @@ impl<'a> Cx<'a> {
                     _ => Receiver::Unknown,
                 }
             }
-            "method_invocation" => Receiver::Call(Box::new(self.method_call(o, in_lambda))),
+            "method_invocation" => Receiver::Call(Box::new(self.method_call(o, in_lambda, depth))),
             "object_creation_expression" => Receiver::Call(Box::new(self.ctor_call(o, in_lambda))),
             _ => Receiver::Unknown,
         }
@@ -648,21 +749,19 @@ impl<'a> Cx<'a> {
     }
 
     fn method_ref(&self, n: Node<'_>, in_lambda: bool) -> CallSite {
-        let text = self.text(n);
-        let (left, right) = text.split_once("::").unwrap_or((text, ""));
-        let left = left.trim();
-        let right = right.trim();
+        let parts = kids(n);
+        let left = parts.iter().find(|k| k.is_named() && !is_comment(**k));
+        let right = parts
+            .iter()
+            .rev()
+            .find(|k| k.kind() == "identifier" || k.kind() == "new");
         let receiver = match left {
-            "this" => Receiver::This,
-            "super" => Receiver::Super,
-            l if !l.is_empty()
-                && l.chars()
-                    .all(|c| c.is_alphanumeric() || c == '_' || c == '$') =>
-            {
-                Receiver::Name(l.to_string())
+            Some(l) if left.map(|x| x.id()) != right.map(|x| x.id()) => {
+                self.receiver(*l, in_lambda, 1)
             }
             _ => Receiver::Unknown,
         };
+        let right = right.map(|r| self.text(*r)).unwrap_or("");
         CallSite {
             kind: CallKind::MethodRef,
             receiver,
@@ -911,5 +1010,63 @@ mod tests {
     #[test]
     fn garbage_does_not_panic() {
         let _ = parse_java("A.java", "}}} class { @@@ (((");
+    }
+
+    #[test]
+    fn more_local_forms() {
+        let m = method(
+            "class A { void f() { try (Res r = open()) { } catch (IOException | X e) { } if (o instanceof Foo foo) { } } }",
+        );
+        let ty = |n: &str| {
+            m.locals
+                .iter()
+                .find(|l| l.name == n)
+                .and_then(|l| l.type_name.clone())
+        };
+        assert_eq!(ty("r").as_deref(), Some("Res"));
+        assert_eq!(ty("e").as_deref(), Some("IOException"));
+        assert_eq!(ty("foo").as_deref(), Some("Foo"));
+    }
+
+    #[test]
+    fn enum_bodies_constants_and_explicit_ctors() {
+        let t = first_type(
+            "enum E { A { void x() { g(); } }, B; E() { this(1); } E(int i) { super(); } }",
+        );
+        assert!(t.methods.iter().any(|m| m.name == "x"));
+        let ctor = t.methods.iter().find(|m| m.name == "<init>").unwrap();
+        let c = call(ctor, "<init>", |_| true);
+        assert_eq!(c.receiver, Receiver::This);
+        let i = first_type("interface I { int C = 1; }");
+        assert_eq!(i.fields.len(), 1);
+    }
+
+    #[test]
+    fn compact_record_ctor_takes_record_params() {
+        let t = first_type("record R(int a, String b) { R { check(); } }");
+        assert_eq!(t.methods[0].params.len(), 2);
+    }
+
+    #[test]
+    fn method_ref_uses_nodes() {
+        let m = method("class A { void f() { x.map(a::b)::c; } }");
+        let c = call(&m, "c", |c| c.kind == CallKind::MethodRef);
+        assert!(matches!(c.receiver, Receiver::Call(_)));
+    }
+
+    #[test]
+    fn long_expressions_do_not_overflow_the_stack() {
+        let terms = vec!["\"a\""; 20000].join(" + ");
+        let chain = format!("x{}", ".a()".repeat(20000));
+        let src = format!("class A {{ String f() {{ {chain}; return {terms}; }} }}");
+        std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn(move || {
+                let m = parse_java("A.java", &src).types.remove(0).methods.remove(0);
+                assert!(m.calls.len() > 1000);
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 }

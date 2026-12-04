@@ -112,6 +112,7 @@ pub fn build_flows(
                 .flatten()
                 .map(|l| l.from.clone())
                 .filter(|f| Some(f) != before.as_ref())
+                .filter(|f| f != method)
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .collect();

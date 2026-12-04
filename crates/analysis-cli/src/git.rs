@@ -14,7 +14,7 @@ fn err(message: impl Into<String>) -> AnalysisError {
 }
 
 fn check_commit(commit: &str) -> Result<(), AnalysisError> {
-    if commit.is_empty() || commit.starts_with('-') {
+    if commit.is_empty() || commit.starts_with('-') || commit.contains(['\n', '\0']) {
         return Err(err(format!("invalid commit '{commit}'")));
     }
     Ok(())
@@ -50,6 +50,9 @@ impl GitSource {
             "diff",
             "--no-color",
             "--no-ext-diff",
+            "--no-textconv",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
             "--find-renames",
             "--unified=3",
             base,
@@ -120,8 +123,12 @@ impl Source for GitSource {
                     return Err(err("git cat-file ended early"));
                 }
                 let header = header.trim_end();
-                let mut parts = header.split(' ');
-                let (_, kind, size) = (parts.next(), parts.next(), parts.next());
+                if header.ends_with(" missing") {
+                    continue;
+                }
+                // `<oid> <kind> <size>`: the path is not part of the header
+                let mut parts = header.rsplit(' ');
+                let (size, kind) = (parts.next(), parts.next());
                 let (Some(kind), Some(size)) = (kind, size.and_then(|s| s.parse::<usize>().ok()))
                 else {
                     continue;

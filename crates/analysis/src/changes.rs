@@ -336,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn broken_java_falls_back_to_hunk_changes() {
+    fn broken_java_still_yields_a_change_on_the_recovered_method() {
         let head = "class A {\n  void ok() { x(); }\n  void broken( {\n  int y;\n}\n";
         let methods = JavaModule::new().outline("A.java", head);
         let d = diff("@@ -3,0 +4,1 @@\n+  int y;\n");
@@ -349,5 +349,10 @@ mod tests {
         let cs = changes_for_file(&d, &s);
         assert_eq!(cs.len(), 1);
         assert!(!cs[0].id.is_empty());
+        assert!(matches!(
+            &cs[0].kind,
+            ChangeKind::Method { method, status: ChangeStatus::Added, .. } if method == "A#broken()"
+        ));
+        assert_eq!(cs[0].head, Some(LineRange { start: 3, end: 5 }));
     }
 }
