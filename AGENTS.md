@@ -12,15 +12,18 @@ In a review with many changes, the reviewer jumps between files to understand wh
 
 - Tauri app: Rust backend, web UI.
 - The Rust backend handles git, the GitLab/GitHub APIs and the code analysis. The owner wants to learn Rust, so most logic lives there.
-- The UI uses an editor component (CodeMirror or Monaco) for highlighted code and diffs.
+- The UI is Svelte with CodeMirror 6 for highlighted code and diffs.
+- Git operations run the `git` command-line tool. Clones use HTTPS, authenticated with the token from the Keychain through `GIT_ASKPASS`.
+- Review marks and pending comments are stored in a local SQLite file.
+- Design doc: `docs/superpowers/specs/2026-12-04-call-trail-design.md`.
 - The analysis outputs plain data (flows, code blocks, links), independent of the UI, so other front ends can reuse it.
 
 ### Language support
 
-- First target: Java/Spring.
+- First targets: Java/Spring and Go. No Lombok or Kotlin.
 - Entry points are recognized by annotations: `@RestController`, `@Controller`, `@GetMapping`/`@PostMapping`/`@RequestMapping` etc., `@KafkaListener`, `@RabbitListener`, `@EventListener`, `@Scheduled`.
 - Dependency injection through interfaces is resolved by type.
-- Rust's tree-sitter reads Java structure but does not resolve types. Open choice: name matching plus heuristics, or a small bundled Java helper using JavaParser for exact call resolution.
+- Call resolution: tree-sitter in Rust with type tracking (declared types of locals, parameters and fields, imports, `implements`). Uncertain links are marked "probable". The resolver sits behind an interface so an exact mode (Eclipse JDT language server) can be added later.
 - Other languages/frameworks are added later as separate modules behind the same analysis interface.
 
 ### What the app does
@@ -35,7 +38,7 @@ In a review with many changes, the reviewer jumps between files to understand wh
 
 ### Review loop
 
-- Changes are ordered by flow. The user presses **Next** until every change is covered. A progress bar shows how many are left.
+- Changes are ordered by flow. The user presses **Reviewed and next** (or **Skip**) until every change is covered. A progress bar shows how many are left.
 - One mark per change: **Reviewed**. No separate "accept"; problems are raised with comments, and the final approve / request changes covers acceptance.
 - Marks are stored locally and tied to the change's content, not its position. After the author pushes again, untouched changes stay Reviewed; edited and new changes come back as unreviewed.
 - When nothing is left, the app offers to submit the review (approve or request changes) with the pending comments.
@@ -90,6 +93,7 @@ In a review with many changes, the reviewer jumps between files to understand wh
 
 ## Next steps
 
-- [ ] Lay out the approaches for building the app and pick one.
-- [ ] Write the design doc and get it approved.
+- [x] Lay out the approaches for building the app and pick one.
+- [x] Write the design doc and get it approved.
+- [x] Decide the UI/UX and add it to the design doc.
 - [ ] Write the implementation plan.
