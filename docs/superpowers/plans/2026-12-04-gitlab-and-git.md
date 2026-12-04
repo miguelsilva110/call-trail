@@ -151,3 +151,4 @@ Behaviour: parse the URL, fetch metadata, fetch refs, run `analyze` with `base =
 - `REQUEST_CHANGES_MIN_VERSION` was not added: `submit` always uses the fallback (a general "Changes requested." note) and never reads the server version. `GitLab::version()` exists for when the real endpoint is wired in.
 - `load_mr` takes no `SecretStore`: the token is held by the `HostProvider`, and a missing token is reported by `App` (plan 4).
 - Not verified against a real GitLab server: certificates, `GIT_ASKPASS` over HTTPS, draft notes on your server version. See the README for the manual check.
+- The token no longer comes only from the Keychain. `credentials.rs` looks, in order, at the token saved in the app, `GITLAB_TOKEN` (and `GITLAB_ACCESS_TOKEN`, skipped when `GITLAB_HOST` names another server) and the `glab` login (`glab config get token --host <host>`). The askpass helper uses the same lookup, taking the server from git's prompt, so `CALL_TRAIL_KEYCHAIN_KEY` is gone.

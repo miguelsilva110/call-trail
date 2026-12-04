@@ -7,11 +7,11 @@ use url::Url;
 
 use crate::error::ReviewError;
 
-/// How git gets the token: the helper reads it from the Keychain entry `keychain_key`.
+/// How git gets the token: it runs `helper`, which finds the token for the server named in
+/// git's prompt (see `credentials`).
 #[derive(Debug, Clone)]
 pub struct Askpass {
     pub helper: PathBuf,
-    pub keychain_key: String,
 }
 
 /// One bare repository per project under `root`. Nothing is ever checked out.
@@ -112,7 +112,6 @@ impl RepoCache {
         c.env("GIT_TERMINAL_PROMPT", "0");
         if let Some(a) = &self.askpass {
             c.env("GIT_ASKPASS", &a.helper);
-            c.env("CALL_TRAIL_KEYCHAIN_KEY", &a.keychain_key);
         }
         c
     }
@@ -309,7 +308,6 @@ mod tests {
             PathBuf::from("/tmp/x"),
             Some(Askpass {
                 helper: PathBuf::from("/opt/askpass"),
-                keychain_key: "gitlab-token:h".into(),
             }),
         );
         let c = cache.git_command(Path::new("/tmp/x/r.git"));
@@ -322,9 +320,5 @@ mod tests {
         };
         assert_eq!(env("GIT_TERMINAL_PROMPT").as_deref(), Some("0"));
         assert_eq!(env("GIT_ASKPASS").as_deref(), Some("/opt/askpass"));
-        assert_eq!(
-            env("CALL_TRAIL_KEYCHAIN_KEY").as_deref(),
-            Some("gitlab-token:h")
-        );
     }
 }

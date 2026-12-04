@@ -4,11 +4,12 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
+use crate::credentials::{Credentials, TokenSource};
 use crate::error::ReviewError;
 use crate::host::{Decision, HostProvider, LineComment, LineSide};
 use crate::progress::{Progress, change_order, progress, valid_line};
 use crate::repo::{Askpass, RepoCache};
-use crate::secrets::{SecretStore, token_key};
+use crate::secrets::token_key;
 use crate::service::{MrView, load_mr};
 use crate::settings::Settings;
 use crate::store::{CommentKind, MrKey, NewComment, PendingComment, RecentMr, Store};
@@ -20,6 +21,8 @@ pub type HostFactory =
 pub struct SettingsView {
     pub server_url: Option<String>,
     pub has_token: bool,
+    /// Where the token comes from: saved in the app, `GITLAB_TOKEN`, or the `glab` login.
+    pub token_source: Option<TokenSource>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -33,7 +36,7 @@ pub struct OpenMr {
 
 pub struct App {
     data_dir: PathBuf,
-    secrets: Box<dyn SecretStore>,
+    credentials: Credentials,
     store: Store,
     host_factory: HostFactory,
     askpass_helper: Option<PathBuf>,
@@ -47,14 +50,14 @@ fn invalid(msg: &str) -> ReviewError {
 impl App {
     pub fn new(
         data_dir: PathBuf,
-        secrets: Box<dyn SecretStore>,
+        credentials: Credentials,
         store: Store,
         host_factory: HostFactory,
         askpass_helper: Option<PathBuf>,
     ) -> App {
         App {
             data_dir,
-            secrets,
+            credentials,
             store,
             host_factory,
             askpass_helper,
@@ -64,13 +67,14 @@ impl App {
 
     pub fn get_settings(&self) -> Result<SettingsView, ReviewError> {
         let settings = Settings::load(&self.data_dir)?;
-        let has_token = match &settings {
-            Some(s) => self.secrets.get(&token_key(&s.server_url))?.is_some(),
-            None => false,
-        };
+        let token_source = settings
+            .as_ref()
+            .and_then(|s| self.credentials.resolve(&s.server_url))
+            .map(|t| t.source);
         Ok(SettingsView {
             server_url: settings.map(|s| s.server_url),
-            has_token,
+            has_token: token_source.is_some(),
+            token_source,
         })
     }
 
@@ -86,7 +90,7 @@ impl App {
         }
         .save(&self.data_dir)?;
         if let Some(t) = token.map(str::trim).filter(|t| !t.is_empty()) {
-            self.secrets.set(&token_key(&clean), t)?;
+            self.credentials.secrets.set(&token_key(&clean), t)?;
         }
         Ok(())
     }
@@ -94,10 +98,7 @@ impl App {
     fn host(&self) -> Result<(Settings, Box<dyn HostProvider>), ReviewError> {
         let settings = Settings::load(&self.data_dir)?
             .ok_or_else(|| invalid("Set the GitLab server URL and token in settings first."))?;
-        let token = self
-            .secrets
-            .get(&token_key(&settings.server_url))?
-            .ok_or(ReviewError::Auth)?;
+        let token = self.credentials.require(&settings.server_url)?.token;
         let host = (self.host_factory)(&settings, &token)?;
         Ok((settings, host))
     }
@@ -113,10 +114,10 @@ impl App {
 
     pub fn open_mr(&self, url: &str) -> Result<OpenMr, ReviewError> {
         let (settings, host) = self.host()?;
-        let askpass = self.askpass_helper.as_ref().map(|h| Askpass {
-            helper: h.clone(),
-            keychain_key: token_key(&settings.server_url),
-        });
+        let askpass = self
+            .askpass_helper
+            .as_ref()
+            .map(|h| Askpass { helper: h.clone() });
         let cache = RepoCache::new(self.data_dir.join("repos"), askpass);
         let view = load_mr(url, &settings, host.as_ref(), &cache)?;
         let k = MrKey {

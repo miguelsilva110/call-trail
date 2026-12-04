@@ -6,6 +6,7 @@ use analysis::model::{ChangeKind, DiffLine};
 use common::{Fake, Shared, meta, remote};
 use review::ReviewError;
 use review::app::{App, HostFactory};
+use review::credentials::{Credentials, GlabRunner, NoGlab, TokenSource};
 use review::host::{Decision, LineSide};
 use review::secrets::{MemoryStore, SecretStore, token_key};
 use review::store::{CommentKind, MrKey, Store};
@@ -32,7 +33,7 @@ fn setup(with_token: bool) -> Fixture {
     }
     let app = App::new(
         data.path().to_path_buf(),
-        Box::new(secrets),
+        Credentials::new(Box::new(secrets), Box::new(NoGlab), Box::new(|_| None)),
         Store::open(&data.path().join("review.db")).unwrap(),
         factory,
         None,
@@ -251,4 +252,55 @@ fn read_file_returns_head_text_and_rejects_bad_paths() {
         f.app.read_file(&key(), "no/such/file.java"),
         Err(ReviewError::NotFound)
     ));
+}
+
+struct FixedGlab;
+
+impl GlabRunner for FixedGlab {
+    fn token(&self, host: &str) -> Option<String> {
+        (host == "gitlab.example.com").then(|| "glpat-from-glab".to_string())
+    }
+}
+
+#[test]
+fn a_glab_login_is_enough_to_open_a_merge_request() {
+    let (r, base, head) = remote();
+    let fake = Fake::new(meta(r.path(), &base, &head));
+    let data = tempfile::tempdir().unwrap();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let (f2, s2) = (fake.clone(), seen.clone());
+    let factory: HostFactory = Arc::new(move |_, token| {
+        s2.lock().unwrap().push(token.to_string());
+        Ok(Box::new(Shared(f2.clone())))
+    });
+    let app = App::new(
+        data.path().to_path_buf(),
+        Credentials::new(
+            Box::new(MemoryStore::default()),
+            Box::new(FixedGlab),
+            Box::new(|_| None),
+        ),
+        Store::open(&data.path().join("review.db")).unwrap(),
+        factory,
+        None,
+    );
+    app.save_settings(SERVER, None).unwrap();
+    let v = app.get_settings().unwrap();
+    assert!(v.has_token);
+    assert_eq!(v.token_source, Some(TokenSource::Glab));
+    app.open_mr(URL).unwrap();
+    assert_eq!(*seen.lock().unwrap(), ["glpat-from-glab"]);
+    // the glab token is used but not copied anywhere
+    let text = std::fs::read_to_string(data.path().join("settings.json")).unwrap();
+    assert!(!text.contains("glpat"));
+}
+
+#[test]
+fn a_saved_token_is_reported_as_saved() {
+    let f = setup(false);
+    f.app.save_settings(SERVER, Some("glpat-x")).unwrap();
+    assert_eq!(
+        f.app.get_settings().unwrap().token_source,
+        Some(TokenSource::Saved)
+    );
 }

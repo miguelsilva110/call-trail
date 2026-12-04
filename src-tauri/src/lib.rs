@@ -3,6 +3,7 @@ mod commands;
 use std::sync::Arc;
 
 use review::app::{App, HostFactory};
+use review::credentials::Credentials;
 use review::host::gitlab::GitLab;
 use review::secrets::KeychainStore;
 use review::store::Store;
@@ -10,10 +11,12 @@ use tauri::Manager;
 
 /// `call-trail-askpass` is built next to the app (`cargo build --workspace`).
 fn askpass_helper() -> Option<std::path::PathBuf> {
-    let p = std::env::current_exe()
-        .ok()?
-        .parent()?
-        .join("call-trail-askpass");
+    let name = if cfg!(windows) {
+        "call-trail-askpass.exe"
+    } else {
+        "call-trail-askpass"
+    };
+    let p = std::env::current_exe().ok()?.parent()?.join(name);
     p.exists().then_some(p)
 }
 
@@ -27,7 +30,7 @@ pub fn run() {
                 Arc::new(|settings, token| Ok(Box::new(GitLab::new(&settings.server_url, token)?)));
             let state = App::new(
                 dir,
-                Box::new(KeychainStore::new()),
+                Credentials::system(Box::new(KeychainStore::new())),
                 store,
                 factory,
                 askpass_helper(),

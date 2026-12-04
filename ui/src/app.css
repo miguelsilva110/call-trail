@@ -94,6 +94,10 @@ textarea {
   resize: vertical;
 }
 
+.ok {
+  color: var(--ok);
+  margin: 8px 0;
+}
 .error {
   color: var(--danger);
   margin: 8px 0;

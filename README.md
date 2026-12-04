@@ -14,7 +14,7 @@ Review GitLab merge requests by execution flow instead of file by file. See `AGE
 
 ## Prerequisites
 
-Rust (stable, 2024 edition), Node 20+, and `git` on the path. macOS is the supported platform (Keychain, system certificate store).
+Rust (stable, 2024 edition), Node 20+, and `git` on the path. macOS is the platform tested so far. The code avoids macOS-only paths: the token store is the system keychain through the `keyring` crate (Secret Service on Linux, Credential Manager on Windows) and HTTPS uses the system certificate store. Linux needs the Tauri system libraries (webkit2gtk) to build the window.
 
 ## Run
 
@@ -25,7 +25,7 @@ npm --prefix ui run dev &          # the debug app loads http://localhost:1420
 cargo run -p call-trail-app
 ```
 
-On the start screen, open **Settings**, enter the GitLab server URL and a personal access token with the `api` scope, then paste a merge request link. The token is stored in the macOS Keychain. The settings file, the review database and the repository cache live in the app data folder (`~/Library/Application Support/dev.miguelsilva.calltrail`).
+On the start screen, open **Settings** and enter the GitLab server URL, then paste a merge request link. The token is found in this order: a token saved in the app (kept in the system keychain), the `GITLAB_TOKEN` environment variable, then your `glab` login (`glab config get token --host <server>`). If you already use `glab` you do not need to paste anything. A pasted token needs the `api` scope. The settings file, the review database and the repository cache live in the app data folder (`~/Library/Application Support/dev.miguelsilva.calltrail`).
 
 `call-trail-askpass` must sit in the same folder as the app binary. Git runs it to get the token from the Keychain, so the token never reaches a file or a remote URL.
 

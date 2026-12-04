@@ -150,9 +150,12 @@ export interface OpenMr {
   progress: Progress;
 }
 
+export type TokenSource = 'saved' | 'env' | 'glab';
+
 export interface SettingsView {
   server_url: string | null;
   has_token: boolean;
+  token_source: TokenSource | null;
 }
 
 export interface RecentMr {
