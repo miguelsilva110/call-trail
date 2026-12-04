@@ -524,6 +524,8 @@ impl GitSource { pub fn new(repo: PathBuf) -> Self;
 impl Source for GitSource
 ```
 
+`GitSource::diff` must run git with `-c core.quotepath=false` so non-ASCII paths are not quoted (the Task 1 diff parser does not unquote paths).
+
 `analyze` steps:
 1. Parse the diff.
 2. Read the head text of every file a module handles, and run `module.graph` once per module.

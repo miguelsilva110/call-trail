@@ -59,6 +59,10 @@ fn diff_err(line: usize, message: impl Into<String>) -> AnalysisError {
     }
 }
 
+/// Paths are taken as git prints them. Git quotes non-ASCII paths unless run
+/// with `-c core.quotepath=false`, and this parser does not unquote them, so
+/// callers must pass that flag.
+///
 /// Path from a `---`/`+++` line: drops the `a/`/`b/` prefix and any
 /// tab-suffixed timestamp; `/dev/null` is `None`.
 fn side_path(raw: &str) -> Option<String> {
@@ -77,7 +81,7 @@ fn side_path(raw: &str) -> Option<String> {
 /// `diff --git a/P b/P` form where both sides are identical.
 fn git_header_path(rest: &str) -> Option<String> {
     let len = rest.len();
-    if len < 5 || (len - 5) % 2 != 0 {
+    if len < 5 || !(len - 5).is_multiple_of(2) {
         return None;
     }
     let p = (len - 5) / 2;
@@ -168,7 +172,10 @@ pub fn parse_unified(text: &str) -> Result<Vec<FileDiff>, AnalysisError> {
             });
             seen_old_header = false;
         } else if let Some(rest) = line.strip_prefix("--- ") {
-            if files.is_empty() || seen_old_header || !files.last().unwrap().hunks.is_empty() {
+            let needs_new_file = files
+                .last()
+                .is_none_or(|f| seen_old_header || !f.hunks.is_empty());
+            if needs_new_file {
                 files.push(FileDiff {
                     old_path: None,
                     new_path: None,
@@ -176,7 +183,9 @@ pub fn parse_unified(text: &str) -> Result<Vec<FileDiff>, AnalysisError> {
                     hunks: Vec::new(),
                 });
             }
-            files.last_mut().unwrap().old_path = side_path(rest);
+            if let Some(f) = files.last_mut() {
+                f.old_path = side_path(rest);
+            }
             seen_old_header = true;
         } else if let Some(rest) = line.strip_prefix("+++ ") {
             let f = files
@@ -201,11 +210,12 @@ pub fn parse_unified(text: &str) -> Result<Vec<FileDiff>, AnalysisError> {
                 f.new_path = None;
             } else if line.starts_with("Binary files ") {
                 f.binary = true;
-                if let Some((old, new)) = binary_paths(line) {
-                    if f.old_path.is_none() && f.new_path.is_none() {
-                        f.old_path = old;
-                        f.new_path = new;
-                    }
+                if let Some((old, new)) = binary_paths(line)
+                    && f.old_path.is_none()
+                    && f.new_path.is_none()
+                {
+                    f.old_path = old;
+                    f.new_path = new;
                 }
             }
         }
@@ -291,7 +301,55 @@ mod tests {
     #[test]
     fn no_newline_marker_ignored() {
         let d = one("--- a/A.java\n+++ b/A.java\n@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file\n");
-        assert_eq!(d.hunks[0].lines.len(), 2);
+        assert_eq!(
+            d.hunks[0].lines,
+            vec![
+                DiffLine::Removed { text: "a".into() },
+                DiffLine::Added { text: "b".into() }
+            ]
+        );
+        let d = one("--- a/A.java\n+++ b/A.java\n@@ -1,2 +1,2 @@\n ctx\n\\ No newline at end of file\n-a\n+b\n");
+        assert_eq!(
+            d.hunks[0].lines,
+            vec![
+                DiffLine::Context { text: "ctx".into() },
+                DiffLine::Removed { text: "a".into() },
+                DiffLine::Added { text: "b".into() }
+            ]
+        );
+        assert_eq!(d.hunks[0].removed(), vec![(2, "a")]);
+        assert_eq!(d.hunks[0].added(), vec![(2, "b")]);
+    }
+
+    #[test]
+    fn two_hunks_restart_line_numbers() {
+        let d = one("diff --git a/A.java b/A.java\n--- a/A.java\n+++ b/A.java\n@@ -1,2 +1,2 @@\n ctx\n-a\n+b\n@@ -20,2 +30,3 @@\n ctx\n-c\n+d\n+e\n");
+        assert_eq!(d.hunks.len(), 2);
+        assert_eq!(d.hunks[0].removed(), vec![(2, "a")]);
+        assert_eq!(d.hunks[0].added(), vec![(2, "b")]);
+        assert_eq!(d.hunks[1].removed(), vec![(21, "c")]);
+        assert_eq!(d.hunks[1].added(), vec![(31, "d"), (32, "e")]);
+    }
+
+    #[test]
+    fn binary_new_deleted_and_spaced() {
+        let d = one("diff --git a/x.png b/x.png\nnew file mode 100644\nindex 0..1\nBinary files /dev/null and b/x.png differ\n");
+        assert!(d.binary);
+        assert_eq!((d.old_path, d.new_path.as_deref()), (None, Some("x.png")));
+
+        let d = one("diff --git a/x.png b/x.png\ndeleted file mode 100644\nindex 1..0\nBinary files a/x.png and /dev/null differ\n");
+        assert_eq!((d.old_path.as_deref(), d.new_path), (Some("x.png"), None));
+
+        let d = one("diff --git a/my logo.png b/my logo.png\nindex 1..2 100644\nBinary files a/my logo.png and b/my logo.png differ\n");
+        assert!(d.binary);
+        assert_eq!(d.path(), "my logo.png");
+    }
+
+    #[test]
+    fn quoted_non_ascii_paths_are_not_unquoted() {
+        // Task 7 must run git with `-c core.quotepath=false`.
+        let d = one("diff --git \"a/m\\303\\251.java\" \"b/m\\303\\251.java\"\n--- \"a/m\\303\\251.java\"\n+++ \"b/m\\303\\251.java\"\n@@ -1 +1 @@\n-a\n+b\n");
+        assert!(d.path().contains("\\303"));
     }
 
     #[test]
