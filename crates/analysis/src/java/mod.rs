@@ -1,3 +1,4 @@
+pub mod entry;
 pub mod index;
 pub mod parse;
 pub mod resolve;
@@ -77,6 +78,7 @@ impl LanguageModule for JavaModule {
         ModuleGraph {
             methods: parsed.iter().flat_map(file_methods).collect(),
             links: self.resolver.resolve(&parsed, &index),
+            entry_points: entry::entry_points(&parsed),
             ..ModuleGraph::default()
         }
     }
