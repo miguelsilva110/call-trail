@@ -91,7 +91,9 @@ fn git_header_path(rest: &str) -> Option<String> {
 }
 
 fn binary_paths(rest: &str) -> Option<(Option<String>, Option<String>)> {
-    let inner = rest.strip_prefix("Binary files ")?.strip_suffix(" differ")?;
+    let inner = rest
+        .strip_prefix("Binary files ")?
+        .strip_suffix(" differ")?;
     let (old, new) = inner.split_once(" and ")?;
     Some((side_path(old), side_path(new)))
 }
@@ -235,13 +237,18 @@ mod tests {
 
     #[test]
     fn modified_file() {
-        let d = one("diff --git a/A.java b/A.java\n--- a/A.java\n+++ b/A.java\n@@ -10,3 +10,4 @@ class A\n ctx\n-old\n+new1\n+new2\n ctx\n");
+        let d = one(
+            "diff --git a/A.java b/A.java\n--- a/A.java\n+++ b/A.java\n@@ -10,3 +10,4 @@ class A\n ctx\n-old\n+new1\n+new2\n ctx\n",
+        );
         assert_eq!(d.old_path.as_deref(), Some("A.java"));
         assert_eq!(d.new_path.as_deref(), Some("A.java"));
         assert!(!d.binary);
         assert_eq!(d.hunks.len(), 1);
         let h = &d.hunks[0];
-        assert_eq!((h.old_start, h.old_lines, h.new_start, h.new_lines), (10, 3, 10, 4));
+        assert_eq!(
+            (h.old_start, h.old_lines, h.new_start, h.new_lines),
+            (10, 3, 10, 4)
+        );
         assert_eq!(h.added(), vec![(11, "new1"), (12, "new2")]);
         assert_eq!(h.removed(), vec![(11, "old")]);
         assert_eq!(d.path(), "A.java");
@@ -261,7 +268,9 @@ mod tests {
 
     #[test]
     fn rename_with_edits() {
-        let d = one("diff --git a/src/Old.java b/src/New.java\nsimilarity index 80%\nrename from src/Old.java\nrename to src/New.java\n--- a/src/Old.java\n+++ b/src/New.java\n@@ -1,1 +1,1 @@\n-a\n+b\n");
+        let d = one(
+            "diff --git a/src/Old.java b/src/New.java\nsimilarity index 80%\nrename from src/Old.java\nrename to src/New.java\n--- a/src/Old.java\n+++ b/src/New.java\n@@ -1,1 +1,1 @@\n-a\n+b\n",
+        );
         assert_eq!(d.old_path.as_deref(), Some("src/Old.java"));
         assert_eq!(d.new_path.as_deref(), Some("src/New.java"));
         assert_eq!(d.hunks.len(), 1);
@@ -269,7 +278,9 @@ mod tests {
 
     #[test]
     fn pure_rename_has_no_hunks() {
-        let d = one("diff --git a/src/Old.java b/src/New.java\nsimilarity index 100%\nrename from src/Old.java\nrename to src/New.java\n");
+        let d = one(
+            "diff --git a/src/Old.java b/src/New.java\nsimilarity index 100%\nrename from src/Old.java\nrename to src/New.java\n",
+        );
         assert_eq!(d.old_path.as_deref(), Some("src/Old.java"));
         assert_eq!(d.new_path.as_deref(), Some("src/New.java"));
         assert!(d.hunks.is_empty());
@@ -277,7 +288,9 @@ mod tests {
 
     #[test]
     fn binary_file() {
-        let d = one("diff --git a/logo.png b/logo.png\nindex 1..2 100644\nBinary files a/logo.png and b/logo.png differ\n");
+        let d = one(
+            "diff --git a/logo.png b/logo.png\nindex 1..2 100644\nBinary files a/logo.png and b/logo.png differ\n",
+        );
         assert!(d.binary);
         assert_eq!(d.path(), "logo.png");
         assert!(d.hunks.is_empty());
@@ -286,7 +299,9 @@ mod tests {
     #[test]
     fn path_with_spaces_and_unicode() {
         let p = "src/main/resources/mensagens pt é.properties";
-        let d = one(&format!("diff --git a/{p} b/{p}\n--- a/{p}\n+++ b/{p}\n@@ -1 +1 @@\n-a\n+b\n"));
+        let d = one(&format!(
+            "diff --git a/{p} b/{p}\n--- a/{p}\n+++ b/{p}\n@@ -1 +1 @@\n-a\n+b\n"
+        ));
         assert_eq!(d.new_path.as_deref(), Some(p));
         assert_eq!(d.old_path.as_deref(), Some(p));
     }
@@ -300,7 +315,9 @@ mod tests {
 
     #[test]
     fn no_newline_marker_ignored() {
-        let d = one("--- a/A.java\n+++ b/A.java\n@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file\n");
+        let d = one(
+            "--- a/A.java\n+++ b/A.java\n@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file\n",
+        );
         assert_eq!(
             d.hunks[0].lines,
             vec![
@@ -308,7 +325,9 @@ mod tests {
                 DiffLine::Added { text: "b".into() }
             ]
         );
-        let d = one("--- a/A.java\n+++ b/A.java\n@@ -1,2 +1,2 @@\n ctx\n\\ No newline at end of file\n-a\n+b\n");
+        let d = one(
+            "--- a/A.java\n+++ b/A.java\n@@ -1,2 +1,2 @@\n ctx\n\\ No newline at end of file\n-a\n+b\n",
+        );
         assert_eq!(
             d.hunks[0].lines,
             vec![
@@ -323,7 +342,9 @@ mod tests {
 
     #[test]
     fn two_hunks_restart_line_numbers() {
-        let d = one("diff --git a/A.java b/A.java\n--- a/A.java\n+++ b/A.java\n@@ -1,2 +1,2 @@\n ctx\n-a\n+b\n@@ -20,2 +30,3 @@\n ctx\n-c\n+d\n+e\n");
+        let d = one(
+            "diff --git a/A.java b/A.java\n--- a/A.java\n+++ b/A.java\n@@ -1,2 +1,2 @@\n ctx\n-a\n+b\n@@ -20,2 +30,3 @@\n ctx\n-c\n+d\n+e\n",
+        );
         assert_eq!(d.hunks.len(), 2);
         assert_eq!(d.hunks[0].removed(), vec![(2, "a")]);
         assert_eq!(d.hunks[0].added(), vec![(2, "b")]);
@@ -333,14 +354,20 @@ mod tests {
 
     #[test]
     fn binary_new_deleted_and_spaced() {
-        let d = one("diff --git a/x.png b/x.png\nnew file mode 100644\nindex 0..1\nBinary files /dev/null and b/x.png differ\n");
+        let d = one(
+            "diff --git a/x.png b/x.png\nnew file mode 100644\nindex 0..1\nBinary files /dev/null and b/x.png differ\n",
+        );
         assert!(d.binary);
         assert_eq!((d.old_path, d.new_path.as_deref()), (None, Some("x.png")));
 
-        let d = one("diff --git a/x.png b/x.png\ndeleted file mode 100644\nindex 1..0\nBinary files a/x.png and /dev/null differ\n");
+        let d = one(
+            "diff --git a/x.png b/x.png\ndeleted file mode 100644\nindex 1..0\nBinary files a/x.png and /dev/null differ\n",
+        );
         assert_eq!((d.old_path.as_deref(), d.new_path), (Some("x.png"), None));
 
-        let d = one("diff --git a/my logo.png b/my logo.png\nindex 1..2 100644\nBinary files a/my logo.png and b/my logo.png differ\n");
+        let d = one(
+            "diff --git a/my logo.png b/my logo.png\nindex 1..2 100644\nBinary files a/my logo.png and b/my logo.png differ\n",
+        );
         assert!(d.binary);
         assert_eq!(d.path(), "my logo.png");
     }
@@ -348,13 +375,17 @@ mod tests {
     #[test]
     fn quoted_non_ascii_paths_are_not_unquoted() {
         // Task 7 must run git with `-c core.quotepath=false`.
-        let d = one("diff --git \"a/m\\303\\251.java\" \"b/m\\303\\251.java\"\n--- \"a/m\\303\\251.java\"\n+++ \"b/m\\303\\251.java\"\n@@ -1 +1 @@\n-a\n+b\n");
+        let d = one(
+            "diff --git \"a/m\\303\\251.java\" \"b/m\\303\\251.java\"\n--- \"a/m\\303\\251.java\"\n+++ \"b/m\\303\\251.java\"\n@@ -1 +1 @@\n-a\n+b\n",
+        );
         assert!(d.path().contains("\\303"));
     }
 
     #[test]
     fn malformed_hunk_header_is_error() {
-        let r = parse_unified("diff --git a/A.java b/A.java\n--- a/A.java\n+++ b/A.java\n@@ -x +1 @@\n");
+        let r = parse_unified(
+            "diff --git a/A.java b/A.java\n--- a/A.java\n+++ b/A.java\n@@ -x +1 @@\n",
+        );
         assert!(matches!(r, Err(AnalysisError::Diff { line: 4, .. })));
     }
 }

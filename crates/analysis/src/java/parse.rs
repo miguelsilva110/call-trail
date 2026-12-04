@@ -489,6 +489,8 @@ impl<'a> Cx<'a> {
     ) {
         match n.kind() {
             "local_variable_declaration" => self.local(n, locals),
+            "enhanced_for_statement" => self.for_local(n, locals),
+            "lambda_expression" => self.lambda_params(n, locals),
             "method_invocation" => calls.push(self.method_call(n, in_lambda)),
             "object_creation_expression" => calls.push(self.ctor_call(n, in_lambda)),
             "method_reference" => calls.push(self.method_ref(n, in_lambda)),
@@ -526,6 +528,56 @@ impl<'a> Cx<'a> {
                 inferred,
                 byte: n.start_byte(),
             });
+        }
+    }
+
+    fn for_local(&self, n: Node<'_>, out: &mut Vec<Local>) {
+        let (Some(ty), Some(name)) = (n.child_by_field_name("type"), n.child_by_field_name("name"))
+        else {
+            return;
+        };
+        let inferred = self.text(ty) == "var";
+        out.push(Local {
+            name: self.text(name).to_string(),
+            type_name: if inferred {
+                None
+            } else {
+                Some(self.type_name(ty))
+            },
+            inferred,
+            byte: n.start_byte(),
+        });
+    }
+
+    /// Lambda parameters shadow fields of the same name, so they are recorded as locals.
+    fn lambda_params(&self, n: Node<'_>, out: &mut Vec<Local>) {
+        let Some(p) = n.child_by_field_name("parameters") else {
+            return;
+        };
+        let untyped = |name: &str| Local {
+            name: name.to_string(),
+            type_name: None,
+            inferred: true,
+            byte: n.start_byte(),
+        };
+        match p.kind() {
+            "identifier" => out.push(untyped(self.text(p))),
+            "inferred_parameters" => {
+                for k in kids(p).into_iter().filter(|k| k.kind() == "identifier") {
+                    out.push(untyped(self.text(k)));
+                }
+            }
+            "formal_parameters" => {
+                for f in self.params(p) {
+                    out.push(Local {
+                        name: f.name,
+                        type_name: Some(f.type_name),
+                        inferred: false,
+                        byte: n.start_byte(),
+                    });
+                }
+            }
+            _ => {}
         }
     }
 
@@ -785,6 +837,29 @@ mod tests {
                 ("f", Some("Foo"), false),
                 ("x", Some("Bar"), true),
                 ("y", None, true)
+            ]
+        );
+    }
+
+    #[test]
+    fn for_each_and_lambda_params_are_locals() {
+        let m = method(
+            "class A { void m() { for (Foo f : fs) {} for (var g : gs) {} a.forEach(x -> 1); b.forEach((p, q) -> 1); c.forEach((Bar r) -> 1); } }",
+        );
+        let got: Vec<(&str, Option<&str>)> = m
+            .locals
+            .iter()
+            .map(|l| (l.name.as_str(), l.type_name.as_deref()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("f", Some("Foo")),
+                ("g", None),
+                ("x", None),
+                ("p", None),
+                ("q", None),
+                ("r", Some("Bar"))
             ]
         );
     }

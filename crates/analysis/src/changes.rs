@@ -234,9 +234,15 @@ mod tests {
         let head = [m("m", 25, 35)];
         let cs = changes_for_file(&d, &sides(&base, &head));
         assert_eq!(cs.len(), 2);
-        let added = cs.iter().find(|c| *method_status(c) == ChangeStatus::Added).unwrap();
+        let added = cs
+            .iter()
+            .find(|c| *method_status(c) == ChangeStatus::Added)
+            .unwrap();
         assert_eq!(added.base, None);
-        let deleted = cs.iter().find(|c| *method_status(c) == ChangeStatus::Deleted).unwrap();
+        let deleted = cs
+            .iter()
+            .find(|c| *method_status(c) == ChangeStatus::Deleted)
+            .unwrap();
         assert_eq!(deleted.head, None);
     }
 
@@ -266,7 +272,10 @@ mod tests {
         let d = parse_unified(text).unwrap().remove(0);
         let cs = changes_for_file(&d, &sides(&[], &[]));
         assert_eq!(cs.len(), 2);
-        assert!(cs.iter().all(|c| matches!(c.kind, ChangeKind::Hunk { binary: false })));
+        assert!(
+            cs.iter()
+                .all(|c| matches!(c.kind, ChangeKind::Hunk { binary: false }))
+        );
         assert_ne!(cs[0].id, cs[1].id);
     }
 
@@ -297,7 +306,9 @@ mod tests {
         let base_b = numbered(20, 13, &old_body);
         let head_b = numbered(20, 13, &new_body);
         let run = |base: &str, head: &str, start: u32, hunk_line: u32| {
-            let d = diff(&format!("@@ -{hunk_line},1 +{hunk_line},1 @@\n-  a();\n+  b();\n"));
+            let d = diff(&format!(
+                "@@ -{hunk_line},1 +{hunk_line},1 @@\n-  a();\n+  b();\n"
+            ));
             let ms = [m("m", start, start + 2)];
             let s = FileSides {
                 base_text: Some(base),

@@ -1,18 +1,26 @@
+pub mod index;
 pub mod parse;
+pub mod resolve;
 
 use rayon::prelude::*;
 
 use crate::model::{LineRange, MethodInfo};
 use crate::module::{LanguageModule, ModuleGraph};
+use index::Index;
 use parse::{JavaFile, JavaMethod, TypeDecl, method_id, parse_java};
+use resolve::{Resolver, TypeTrackingResolver};
 
 const TEST_ANNOTATIONS: [&str; 4] = ["Test", "ParameterizedTest", "RepeatedTest", "TestFactory"];
 
-pub struct JavaModule;
+pub struct JavaModule {
+    resolver: Box<dyn Resolver>,
+}
 
 impl JavaModule {
     pub fn new() -> Self {
-        JavaModule
+        JavaModule {
+            resolver: Box::new(TypeTrackingResolver),
+        }
     }
 }
 
@@ -65,8 +73,10 @@ impl LanguageModule for JavaModule {
             .par_iter()
             .map(|(path, text)| parse_java(path, text))
             .collect();
+        let index = Index::build(&parsed);
         ModuleGraph {
             methods: parsed.iter().flat_map(file_methods).collect(),
+            links: self.resolver.resolve(&parsed, &index),
             ..ModuleGraph::default()
         }
     }
