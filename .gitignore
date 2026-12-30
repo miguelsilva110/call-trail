@@ -6,3 +6,5 @@ target/
 ui/node_modules
 ui/dist
 src-tauri/gen
+AGENTS.md
+docs/superpowers/

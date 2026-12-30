@@ -1,6 +1,6 @@
 # call-trail
 
-Review GitLab merge requests by execution flow instead of file by file. See `AGENTS.md` for the decisions and `docs/superpowers/specs/2026-12-04-call-trail-design.md` for the design.
+Review GitLab merge requests by execution flow instead of file by file.
 
 ## Layout
 
